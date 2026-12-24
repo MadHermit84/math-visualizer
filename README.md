@@ -7,6 +7,7 @@ An interactive maths art visualizer that runs in the browser. Pick a visual from
 ## Visuals
 
 - **Twisting ellipses**: nested ellipses that get flatter and smaller, each turned clockwise or counter-clockwise until it touches the one outside it.
+- **Twisting polygons**: the same idea with triangles, squares, pentagons and more. Each one shrinks and turns until a corner touches its parent's edge, tracing logarithmic spirals (constant-ratio mode), or follows the ellipse rules.
 - **Turing stripes**: a Gray–Scott reaction–diffusion simulation on the GPU. Thin lines ending in dots, an even maze, or radial rings and spokes, in two colours you choose.
 - **Golden angle**: seeds, petals or leaves placed 137.5° apart (Vogel's sunflower model), with Fibonacci spirals highlighted.
 - **Mandelbrot set**: drag to pan, scroll or pinch to zoom, with presets.
@@ -16,4 +17,4 @@ An interactive maths art visualizer that runs in the browser. Pick a visual from
 
 It is a single page, `public/index.html`, with no build step. Open it in a browser, or serve the `public` folder with any static host. On Cloudflare, `wrangler.jsonc` publishes that folder and nothing else. The Turing stripes and fractal visuals need WebGL2.
 
-Each visual has its own link: add `#ellipses`, `#stripes`, `#golden`, `#mandelbrot` or `#julia` to the end of the address, for example https://mathvisualizer.madhermit.workers.dev/#mandelbrot.
+Each visual has its own link: add `#ellipses`, `#polygons`, `#stripes`, `#golden`, `#mandelbrot` or `#julia` to the end of the address, for example https://mathvisualizer.madhermit.workers.dev/#mandelbrot.

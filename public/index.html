@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Math visualizer</title>
-<meta name="claude:search" content="An interactive math art visualizer: pick a visual from the menu and drag sliders to change its parameters, with a formula panel showing the live equations. Visuals include the Mandelbrot and Julia sets with drag and scroll zoom, a golden-angle sunflower of seeds, petals or leaves, Turing reaction–diffusion stripes (free, rings or spokes) and nested twisting ellipses. Generative art, fractal explorer, phyllotaxis.">
+<meta name="claude:search" content="An interactive math art visualizer: pick a visual from the menu and drag sliders to change its parameters, with a formula panel showing the live equations. Visuals include the Mandelbrot and Julia sets with drag and scroll zoom, a golden-angle sunflower of seeds, petals or leaves, Turing reaction–diffusion stripes (free, rings or spokes) nested twisting ellipses and twisting polygons (triangle, square and pentagon whirls). Generative art, fractal explorer, phyllotaxis.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
@@ -215,6 +215,174 @@ const ellipses = {
   footnote: 'The largest reach ρ is the largest eigenvalue of a 2×2 matrix, so it is computed exactly. θ is then found by a sweep followed by bisection.'
 };
 
+
+
+/* ---------- Visual: Twisting polygons ---------- */
+// Vertices of an n-gon with semi-axes a, b (a = b for a regular polygon), first vertex on the +x axis.
+const polyVerts = (n, a, b) => Array.from({ length: n }, (_, j) => [a*Math.cos(2*Math.PI*j/n), b*Math.sin(2*Math.PI*j/n)]);
+// Outer polygon's edges as (unit normal, distance from centre). Inside iff n·p ≤ h for every edge.
+function polyEdges(V) {
+  return V.map((p, i) => {
+    const q = V[(i + 1) % V.length], ex = q[0] - p[0], ey = q[1] - p[1], L = Math.hypot(ex, ey);
+    const nx = ey/L, ny = -ex/L, h = nx*p[0] + ny*p[1];
+    return h < 0 ? [-nx, -ny, -h] : [nx, ny, h];
+  });
+}
+// Largest reach of the inner vertices, turned by th, measured against the outer edges. 1 = touching.
+function polyReach(E, V, th) {
+  const c = Math.cos(th), s = Math.sin(th);
+  let m = -Infinity, at = null;
+  for (const [x, y] of V) {
+    const X = x*c - y*s, Y = x*s + y*c;
+    for (const [nx, ny, h] of E) { const r = (nx*X + ny*Y)/h; if (r > m) { m = r; at = [X, Y]; } }
+  }
+  return { lam: m, at };
+}
+// Smallest turn in (0, 2π] at which the inner polygon touches the outer one.
+function polyTouch(E, V) {
+  if (polyReach(E, V, 0).lam >= 1 - 1e-12) return { th: 0, kind: 'cross' };
+  const N = 1440, T = 2*Math.PI;
+  let lo = 0, hi = 0;
+  for (let i = 1; i <= N; i++) { const t = T*i/N; if (polyReach(E, V, t).lam >= 1) { hi = t; lo = t - T/N; break; } }
+  if (!hi) return { th: 0, kind: 'free' };
+  for (let k = 0; k < 50; k++) { const m = (lo + hi)/2; if (polyReach(E, V, m).lam >= 1) hi = m; else lo = m; }
+  return { th: hi, kind: 'touch' };
+}
+function buildPolys(p) {
+  const n = p.sides, y = p.steps, cosn = Math.cos(Math.PI/n);
+  const ratio = 1 - p.shrink*(1 - cosn)*(1 - 1e-12);   // constant-ratio mode: s just above cos(π/n) at most, so mid-edge contact is not lost to rounding
+  const out = [];
+  let phi = 0;
+  for (let i = 0; i < y; i++) {
+    let a, b, k = 1, rbar;
+    if (p.mode === 'ratio') { a = b = rbar = ratio**i; }
+    else { const t = 1 - i/y; k = t; rbar = t**p.curve; a = 2*rbar/(1 + k); b = k*a; }
+    const V = polyVerts(n, a, b);
+    let th = 0, kind = 'start', contact = null;
+    if (i > 0) {
+      const o = out[i - 1], E = polyEdges(o.V);
+      const r = polyTouch(E, V); th = r.th; kind = r.kind;
+      if (kind === 'touch') contact = rot(...polyReach(E, V, th).at, o.phi);
+    }
+    phi += th;
+    out.push({ i, a, b, k, rbar, V, th, phi, kind, contact });
+  }
+  return { P: out, ratio };
+}
+const polygons = {
+  id: 'polygons',
+  name: 'Twisting polygons',
+  blurb: 'Nested n-gons that turn until a corner touches',
+  desc: 'Start with the largest regular polygon that fits. Each next one is smaller, then turns until one of its corners touches an edge of the one outside it. The corners trace spirals.',
+  params: [
+    { id: 'sides', label: 'Sides (n)', min: 3, max: 12, step: 1, value: 4 },
+    { id: 'steps', label: 'Polygons', min: 3, max: 200, step: 1, value: 60 },
+    { id: 'shrink', label: 'Shrink per step', min: 0.01, max: 1, step: 0.01, value: 0.12, hint: 'Constant ratio only. 1 = each polygon touches its parent at mid-edge (the smallest that still touches); near 0 = tiny steps and slow turns.' },
+    { id: 'curve', label: 'Radius curve (p)', min: 0.3, max: 3, step: 0.05, value: 1, hint: 'Like the ellipses only: how fast the mean radius shrinks to 0' },
+    { id: 'width', label: 'Line width', min: 0.3, max: 4, step: 0.1, value: 1.2 },
+    { id: 'hue', label: 'Colour start', min: 0, max: 360, step: 1, value: 190 },
+    { id: 'span', label: 'Colour span', min: 0, max: 360, step: 1, value: 160 },
+  ],
+  switches: [
+    { id: 'mode', label: 'Shrink rule', options: [['ratio', 'Constant ratio'], ['ellipse', 'Like the ellipses']], value: 'ratio' },
+    { id: 'dir', label: 'Turn direction', options: [['cw', 'Clockwise ↻'], ['ccw', 'Counter-clockwise ↺']], value: 'cw' },
+  ],
+  presets: [
+    ['Triangle whirl', { sides: 3, shrink: 0.1, steps: 70 }],
+    ['Square whirl', { sides: 4, shrink: 0.12, steps: 60 }],
+    ['Pentagon whirl', { sides: 5, shrink: 0.18, steps: 60 }],
+    ['Hexagon whirl', { sides: 6, shrink: 0.25, steps: 60 }],
+    ['Midpoint squares', { sides: 4, shrink: 1, steps: 16 }],
+  ],
+  toggles: [
+    { id: 'spirals', label: 'Show corner spirals', value: false },
+    { id: 'fill', label: 'Fill alternate bands', value: false },
+  ],
+  actions: [{ id: 'play', label: 'Build up', pri: true, run: () => play() }],
+  total: p => p.steps,
+  draw(ctx, w, h, p, reveal) {
+    const { P } = buildPolys(p);
+    const R = Math.min(w, h)/2 - 16, cx = w/2, cy = h/2;
+    const sg = p.dir === 'ccw' ? -1 : 1, base = -Math.PI/2 + (p.sides % 2 ? 0 : Math.PI/p.sides);   // odd: a corner points up; even: sits flat
+    const shown = Math.min(P.length, reveal ?? P.length);
+    const pts = e => e.V.map(([x, y]) => { const [X, Y] = rot(x, y, sg*e.phi + base); return [cx + X*R, cy + Y*R]; });
+    const hue = i => (p.hue + p.span*i/Math.max(1, P.length - 1)) % 360;
+    ctx.lineJoin = 'round';
+    for (let i = 0; i < shown; i++) {
+      const q = pts(P[i]);
+      ctx.beginPath(); q.forEach(([x, y], j) => j ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath();
+      if (p.fill && i % 2 === 0) {
+        const nx = i + 1 < shown ? pts(P[i + 1]) : null;
+        if (nx) { nx.forEach(([x, y], j) => j ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); }
+        ctx.fillStyle = `hsla(${hue(i)} 85% 55% / .35)`; ctx.fill('evenodd');
+        ctx.beginPath(); q.forEach(([x, y], j) => j ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath();
+      }
+      ctx.strokeStyle = `hsl(${hue(i)} 90% 64%)`; ctx.lineWidth = p.width; ctx.stroke();
+    }
+    if (p.spirals && shown > 1) {
+      // Straight lines between matching corners would lie on the polygon edges and vanish,
+      // so draw the smooth spiral the corners sit on instead.
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = Math.max(1.5, p.width*1.4);
+      if (p.mode === 'ratio') {   // exact logarithmic spiral: radius s^t, angle tθ, for continuous t
+        const { ratio } = buildPolys(p), th = P[1].th;
+        for (let j = 0; j < p.sides; j++) {
+          ctx.beginPath();
+          for (let t = 0; t <= shown - 1; t += 0.1) {
+            const a = base + 2*Math.PI*j/p.sides + sg*t*th, r = R*ratio**t;
+            const x = cx + r*Math.cos(a), y = cy + r*Math.sin(a);
+            t ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+          }
+          ctx.stroke();
+        }
+      } else {   // smooth curve through the corners (quadratic segments via midpoints)
+        const all = P.slice(0, shown).map(pts);
+        for (let j = 0; j < p.sides; j++) {
+          const c = all.map(q => q[j]);
+          ctx.beginPath(); ctx.moveTo(...c[0]);
+          for (let i = 1; i < c.length - 1; i++) ctx.quadraticCurveTo(...c[i], (c[i][0] + c[i + 1][0])/2, (c[i][1] + c[i + 1][1])/2);
+          ctx.lineTo(...c[c.length - 1]); ctx.stroke();
+        }
+      }
+    }
+    const free = P.filter(e => e.kind === 'free').length, cross = P.filter(e => e.kind === 'cross').length;
+    let st = `${shown} of ${P.length} ${p.sides}-gons · total turn ${fmt(deg(P[P.length - 1].phi), 1)}° ${p.dir === 'ccw' ? 'counter-clockwise' : 'clockwise'}`;
+    if (free) st += ` · ${free} never touch`;
+    if (cross) st += ` · ${cross} already cross`;
+    return { stats: st, E: P };
+  },
+  formula(p, P) {
+    const n = p.sides, cosn = Math.cos(Math.PI/n), ccw = p.dir === 'ccw', sgn = ccw ? '-' : '', dirTxt = ccw ? 'counter-clockwise' : 'clockwise';
+    const last = P[P.length - 1];
+    if (p.mode === 'ratio') {
+      const s = 1 - p.shrink*(1 - cosn)*(1 - 1e-12), th = Math.PI/n - Math.acos(Math.min(1, cosn/s));
+      return [
+        ['P_i = \\left\\{\\, s^{i} R \\; R_{\\varphi_i} \\begin{pmatrix} \\cos(2\\pi j/n) \\\\ \\sin(2\\pi j/n) \\end{pmatrix} : j = 0, \\dots, n-1 \\right\\}', `n = ${n},\\quad i = 0, \\dots, ${p.steps - 1}`,
+          'Polygon i is a regular n-gon with circumradius sⁱR, turned by φᵢ. Its corners are the n points listed.'],
+        ['s = 1 - a\\,\\bigl(1 - \\cos\\tfrac{\\pi}{n}\\bigr)', `a = ${p.shrink},\\quad s = ${fmt(s, 4)}`,
+          'Each polygon is s times the size of its parent. s ranges from cos(π/n), the smallest that still touches, up to just under 1.'],
+        ['s\\,\\cos\\!\\left(\\theta - \\tfrac{\\pi}{n}\\right) = \\cos\\tfrac{\\pi}{n} \\;\\Rightarrow\\; \\theta = \\tfrac{\\pi}{n} - \\arccos\\!\\left(\\frac{\\cos(\\pi/n)}{s}\\right)', `\\theta = ${fmt(deg(th), 3)}^\\circ`,
+          'Exact touch angle. A corner of the child, turned θ from its parent’s corner, lands on the parent’s edge, which is cos(π/n) from the centre at its midpoint. The same θ applies at every step.'],
+        [`\\varphi_i = ${sgn}\\,i\\,\\theta \\quad(\\text{${dirTxt}})`, `\\varphi_{${p.steps - 1}} = ${sgn}${fmt(deg(last.phi), 2)}^\\circ`,
+          'Turns add up, so polygon i is turned iθ in total.'],
+        ['r(\\varphi) = R\\, e^{\\,\\varphi \\ln(s)/\\theta}', `\\ln(s)/\\theta = ${fmt(Math.log(s)/th, 3)}`,
+          'Each corner shrinks by s while turning by θ, so the corners lie on logarithmic spirals. Switch on “Show corner spirals” to see them.'],
+      ];
+    }
+    return [
+      ['P_i = \\left\\{\\, R_{\\varphi_i} \\begin{pmatrix} a_i \\cos(2\\pi j/n) \\\\ b_i \\sin(2\\pi j/n) \\end{pmatrix} : j = 0, \\dots, n-1 \\right\\}', `n = ${n},\\quad i = 0, \\dots, ${p.steps - 1}`,
+        'Polygon i is a regular n-gon squashed to semi-axes a and b, then turned by φᵢ.'],
+      ['k_i = \\dfrac{b_i}{a_i} = 1 - \\dfrac{i}{y},\\qquad \\tfrac12(a_i + b_i) = R\\,(1 - \\tfrac{i}{y})^{p}', `y = ${p.steps},\\quad p = ${p.curve}`,
+        'The same rules as the twisting ellipses: the aspect ratio falls by 1/y each step and the mean radius shrinks to 0.'],
+      ['\\rho_i(\\theta) = \\max_{j,\\,e}\\ \\frac{\\mathbf{n}_e \\cdot R_\\theta \\mathbf{v}_j}{h_e}', '\\mathbf{n}_e,\\ h_e: \\text{ normal and distance of the parent’s edge } e',
+        'How far the child reaches when turned by θ: each corner vⱼ against each parent edge. ρ < 1 means inside, ρ = 1 means a corner touches an edge.'],
+      ['\\theta_i = \\min\\{\\, \\theta > 0 : \\rho_i(\\theta) = 1 \\,\\}', (() => { const T = P.filter(e => e.kind === 'touch').map(e => deg(e.th)); return T.length ? `\\theta_i \\in [\\,${fmt(Math.min(...T), 2)}^\\circ,\\ ${fmt(Math.max(...T), 2)}^\\circ\\,]` : '\\text{no polygon touches}'; })(),
+        'Found by sweeping θ and then bisecting. Polygons that never touch, or already cross, keep θ = 0.'],
+      [`\\varphi_i = ${sgn}\\sum_{m=1}^{i} \\theta_m \\quad(\\text{${dirTxt}})`, `\\varphi_{${p.steps - 1}} = ${sgn}${fmt(deg(last.phi), 2)}^\\circ`,
+        'Each polygon’s angle is the sum of all the turns before it.'],
+    ];
+  },
+  footnote: 'A convex polygon is inside another exactly when all its corners are, so only corners against edges need checking.'
+};
 
 /* ---------- Visual: Turing stripes (Gray–Scott reaction–diffusion, WebGL2) ---------- */
 const GL_VS = `#version 300 es
@@ -703,7 +871,7 @@ const golden = {
 /* ---------- App shell ---------- */
 ellipses.blurb = 'Nested ellipses that twist until they touch';
 stripes.blurb = 'Reaction–diffusion: thin lines, maze, rings or spokes';
-const visuals = [ellipses, stripes, golden, mandelbrot, julia];
+const visuals = [ellipses, polygons, stripes, golden, mandelbrot, julia];
 let cur = null, state = {}, reveal = null, anim = 0, glide = 0;
 const $ = id => document.getElementById(id);
 const cv = $('cv'), ctx = cv.getContext('2d');
