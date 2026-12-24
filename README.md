@@ -7,7 +7,7 @@ An interactive maths art visualizer that runs in the browser. Pick a visual from
 ## Visuals
 
 - **Twisting ellipses**: nested ellipses that get flatter and smaller, each turned clockwise or counter-clockwise until it touches the one outside it.
-- **Twisting polygons**: the same idea with triangles, squares, pentagons and more. Each one shrinks and turns until a corner touches its parent's edge, tracing logarithmic spirals (constant-ratio mode), or follows the ellipse rules.
+- **Twisting polygons**: the same idea with triangles, squares, pentagons and more. Each one shrinks and turns until a corner touches its parent's edge, with the corners tracing logarithmic spirals.
 - **Turing stripes**: a Gray–Scott reaction–diffusion simulation on the GPU. Thin lines ending in dots, an even maze, or radial rings and spokes, in two colours you choose.
 - **Golden angle**: seeds, petals or leaves placed 137.5° apart (Vogel's sunflower model), with Fibonacci spirals highlighted.
 - **Mandelbrot set**: drag to pan, scroll or pinch to zoom, with presets.

@@ -252,14 +252,11 @@ function polyTouch(E, V) {
 }
 function buildPolys(p) {
   const n = p.sides, y = p.steps, cosn = Math.cos(Math.PI/n);
-  const ratio = 1 - p.shrink*(1 - cosn)*(1 - 1e-12);   // constant-ratio mode: s just above cos(π/n) at most, so mid-edge contact is not lost to rounding
+  const ratio = 1 - p.shrink*(1 - cosn)*(1 - 1e-12);   // s just above cos(π/n) at most, so mid-edge contact is not lost to rounding
   const out = [];
   let phi = 0;
   for (let i = 0; i < y; i++) {
-    let a, b, k = 1, rbar;
-    if (p.mode === 'ratio') { a = b = rbar = ratio**i; }
-    else { const t = 1 - i/y; k = t; rbar = t**p.curve; a = 2*rbar/(1 + k); b = k*a; }
-    const V = polyVerts(n, a, b);
+    const a = ratio**i, V = polyVerts(n, a, a);
     let th = 0, kind = 'start', contact = null;
     if (i > 0) {
       const o = out[i - 1], E = polyEdges(o.V);
@@ -267,7 +264,7 @@ function buildPolys(p) {
       if (kind === 'touch') contact = rot(...polyReach(E, V, th).at, o.phi);
     }
     phi += th;
-    out.push({ i, a, b, k, rbar, V, th, phi, kind, contact });
+    out.push({ i, a, V, th, phi, kind, contact });
   }
   return { P: out, ratio };
 }
@@ -279,14 +276,12 @@ const polygons = {
   params: [
     { id: 'sides', label: 'Sides (n)', min: 3, max: 12, step: 1, value: 4 },
     { id: 'steps', label: 'Polygons', min: 3, max: 200, step: 1, value: 60 },
-    { id: 'shrink', label: 'Shrink per step', min: 0.01, max: 1, step: 0.01, value: 0.12, hint: 'Constant ratio only. 1 = each polygon touches its parent at mid-edge (the smallest that still touches); near 0 = tiny steps and slow turns.' },
-    { id: 'curve', label: 'Radius curve (p)', min: 0.3, max: 3, step: 0.05, value: 1, hint: 'Like the ellipses only: how fast the mean radius shrinks to 0' },
+    { id: 'shrink', label: 'Shrink per step', min: 0.01, max: 1, step: 0.01, value: 0.12, hint: '1 = each polygon touches its parent at mid-edge (the smallest that still touches); near 0 = tiny steps and slow turns.' },
     { id: 'width', label: 'Line width', min: 0.3, max: 4, step: 0.1, value: 1.2 },
     { id: 'hue', label: 'Colour start', min: 0, max: 360, step: 1, value: 190 },
     { id: 'span', label: 'Colour span', min: 0, max: 360, step: 1, value: 160 },
   ],
   switches: [
-    { id: 'mode', label: 'Shrink rule', options: [['ratio', 'Constant ratio'], ['ellipse', 'Like the ellipses']], value: 'ratio' },
     { id: 'dir', label: 'Turn direction', options: [['cw', 'Clockwise ↻'], ['ccw', 'Counter-clockwise ↺']], value: 'cw' },
   ],
   presets: [
@@ -325,7 +320,8 @@ const polygons = {
       // Straight lines between matching corners would lie on the polygon edges and vanish,
       // so draw the smooth spiral the corners sit on instead.
       ctx.strokeStyle = '#fff'; ctx.lineWidth = Math.max(1.5, p.width*1.4);
-      if (p.mode === 'ratio') {   // exact logarithmic spiral: radius s^t, angle tθ, for continuous t
+      // exact logarithmic spiral: radius s^t, angle tθ, for continuous t
+      {
         const { ratio } = buildPolys(p), th = P[1].th;
         for (let j = 0; j < p.sides; j++) {
           ctx.beginPath();
@@ -335,14 +331,6 @@ const polygons = {
             t ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
           }
           ctx.stroke();
-        }
-      } else {   // smooth curve through the corners (quadratic segments via midpoints)
-        const all = P.slice(0, shown).map(pts);
-        for (let j = 0; j < p.sides; j++) {
-          const c = all.map(q => q[j]);
-          ctx.beginPath(); ctx.moveTo(...c[0]);
-          for (let i = 1; i < c.length - 1; i++) ctx.quadraticCurveTo(...c[i], (c[i][0] + c[i + 1][0])/2, (c[i][1] + c[i + 1][1])/2);
-          ctx.lineTo(...c[c.length - 1]); ctx.stroke();
         }
       }
     }
@@ -355,35 +343,21 @@ const polygons = {
   formula(p, P) {
     const n = p.sides, cosn = Math.cos(Math.PI/n), ccw = p.dir === 'ccw', sgn = ccw ? '-' : '', dirTxt = ccw ? 'counter-clockwise' : 'clockwise';
     const last = P[P.length - 1];
-    if (p.mode === 'ratio') {
-      const s = 1 - p.shrink*(1 - cosn)*(1 - 1e-12), th = Math.PI/n - Math.acos(Math.min(1, cosn/s));
-      return [
-        ['P_i = \\left\\{\\, s^{i} R \\; R_{\\varphi_i} \\begin{pmatrix} \\cos(2\\pi j/n) \\\\ \\sin(2\\pi j/n) \\end{pmatrix} : j = 0, \\dots, n-1 \\right\\}', `n = ${n},\\quad i = 0, \\dots, ${p.steps - 1}`,
-          'Polygon i is a regular n-gon with circumradius sⁱR, turned by φᵢ. Its corners are the n points listed.'],
-        ['s = 1 - a\\,\\bigl(1 - \\cos\\tfrac{\\pi}{n}\\bigr)', `a = ${p.shrink},\\quad s = ${fmt(s, 4)}`,
-          'Each polygon is s times the size of its parent. s ranges from cos(π/n), the smallest that still touches, up to just under 1.'],
-        ['s\\,\\cos\\!\\left(\\theta - \\tfrac{\\pi}{n}\\right) = \\cos\\tfrac{\\pi}{n} \\;\\Rightarrow\\; \\theta = \\tfrac{\\pi}{n} - \\arccos\\!\\left(\\frac{\\cos(\\pi/n)}{s}\\right)', `\\theta = ${fmt(deg(th), 3)}^\\circ`,
-          'Exact touch angle. A corner of the child, turned θ from its parent’s corner, lands on the parent’s edge, which is cos(π/n) from the centre at its midpoint. The same θ applies at every step.'],
-        [`\\varphi_i = ${sgn}\\,i\\,\\theta \\quad(\\text{${dirTxt}})`, `\\varphi_{${p.steps - 1}} = ${sgn}${fmt(deg(last.phi), 2)}^\\circ`,
-          'Turns add up, so polygon i is turned iθ in total.'],
-        ['r(\\varphi) = R\\, e^{\\,\\varphi \\ln(s)/\\theta}', `\\ln(s)/\\theta = ${fmt(Math.log(s)/th, 3)}`,
-          'Each corner shrinks by s while turning by θ, so the corners lie on logarithmic spirals. Switch on “Show corner spirals” to see them.'],
-      ];
-    }
+    const s = 1 - p.shrink*(1 - cosn)*(1 - 1e-12), th = Math.PI/n - Math.acos(Math.min(1, cosn/s));
     return [
-      ['P_i = \\left\\{\\, R_{\\varphi_i} \\begin{pmatrix} a_i \\cos(2\\pi j/n) \\\\ b_i \\sin(2\\pi j/n) \\end{pmatrix} : j = 0, \\dots, n-1 \\right\\}', `n = ${n},\\quad i = 0, \\dots, ${p.steps - 1}`,
-        'Polygon i is a regular n-gon squashed to semi-axes a and b, then turned by φᵢ.'],
-      ['k_i = \\dfrac{b_i}{a_i} = 1 - \\dfrac{i}{y},\\qquad \\tfrac12(a_i + b_i) = R\\,(1 - \\tfrac{i}{y})^{p}', `y = ${p.steps},\\quad p = ${p.curve}`,
-        'The same rules as the twisting ellipses: the aspect ratio falls by 1/y each step and the mean radius shrinks to 0.'],
-      ['\\rho_i(\\theta) = \\max_{j,\\,e}\\ \\frac{\\mathbf{n}_e \\cdot R_\\theta \\mathbf{v}_j}{h_e}', '\\mathbf{n}_e,\\ h_e: \\text{ normal and distance of the parent’s edge } e',
-        'How far the child reaches when turned by θ: each corner vⱼ against each parent edge. ρ < 1 means inside, ρ = 1 means a corner touches an edge.'],
-      ['\\theta_i = \\min\\{\\, \\theta > 0 : \\rho_i(\\theta) = 1 \\,\\}', (() => { const T = P.filter(e => e.kind === 'touch').map(e => deg(e.th)); return T.length ? `\\theta_i \\in [\\,${fmt(Math.min(...T), 2)}^\\circ,\\ ${fmt(Math.max(...T), 2)}^\\circ\\,]` : '\\text{no polygon touches}'; })(),
-        'Found by sweeping θ and then bisecting. Polygons that never touch, or already cross, keep θ = 0.'],
-      [`\\varphi_i = ${sgn}\\sum_{m=1}^{i} \\theta_m \\quad(\\text{${dirTxt}})`, `\\varphi_{${p.steps - 1}} = ${sgn}${fmt(deg(last.phi), 2)}^\\circ`,
-        'Each polygon’s angle is the sum of all the turns before it.'],
+      ['P_i = \\left\\{\\, s^{i} R \\; R_{\\varphi_i} \\begin{pmatrix} \\cos(2\\pi j/n) \\\\ \\sin(2\\pi j/n) \\end{pmatrix} : j = 0, \\dots, n-1 \\right\\}', `n = ${n},\\quad i = 0, \\dots, ${p.steps - 1}`,
+        'Polygon i is a regular n-gon with circumradius sⁱR, turned by φᵢ. Its corners are the n points listed.'],
+      ['s = 1 - a\\,\\bigl(1 - \\cos\\tfrac{\\pi}{n}\\bigr)', `a = ${p.shrink},\\quad s = ${fmt(s, 4)}`,
+        'Each polygon is s times the size of its parent. s ranges from cos(π/n), the smallest that still touches, up to just under 1.'],
+      ['s\\,\\cos\\!\\left(\\theta - \\tfrac{\\pi}{n}\\right) = \\cos\\tfrac{\\pi}{n} \\;\\Rightarrow\\; \\theta = \\tfrac{\\pi}{n} - \\arccos\\!\\left(\\frac{\\cos(\\pi/n)}{s}\\right)', `\\theta = ${fmt(deg(th), 3)}^\\circ`,
+        'Exact touch angle. A corner of the child, turned θ from its parent’s corner, lands on the parent’s edge, which is cos(π/n) from the centre at its midpoint. The same θ applies at every step.'],
+      [`\\varphi_i = ${sgn}\\,i\\,\\theta \\quad(\\text{${dirTxt}})`, `\\varphi_{${p.steps - 1}} = ${sgn}${fmt(deg(last.phi), 2)}^\\circ`,
+        'Turns add up, so polygon i is turned iθ in total.'],
+      ['r(\\varphi) = R\\, e^{\\,\\varphi \\ln(s)/\\theta}', `\\ln(s)/\\theta = ${fmt(Math.log(s)/th, 3)}`,
+        'Each corner shrinks by s while turning by θ, so the corners lie on logarithmic spirals. Switch on “Show corner spirals” to see them.'],
     ];
   },
-  footnote: 'A convex polygon is inside another exactly when all its corners are, so only corners against edges need checking.'
+  footnote: 'The drawing finds each touch numerically (every corner against every parent edge, a sweep and then bisection) and it agrees with the exact formula for θ above.'
 };
 
 /* ---------- Visual: Turing stripes (Gray–Scott reaction–diffusion, WebGL2) ---------- */
