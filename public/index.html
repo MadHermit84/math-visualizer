@@ -55,7 +55,9 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 #formula p{font-size:13px;color:var(--mute);margin:2px 0 0}
 .tbl{max-height:360px;overflow:auto;border:1px solid var(--line);border-radius:8px}.tbl table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}.tbl th{position:sticky;top:0;background:var(--panel);text-align:right;padding:6px 8px;border-bottom:1px solid var(--line);font-weight:600}.tbl td{text-align:right;padding:4px 8px;border-top:1px solid var(--line)}.tbl th:first-child,.tbl td:first-child{text-align:left}.tbl small{display:block;color:var(--mute);font-size:12px}
 #formula .note{font-size:13px;color:var(--mute);border-left:2px solid var(--acc);padding-left:10px;margin-top:16px}
-@media(max-width:900px){main{grid-template-columns:1fr;height:auto}#stage{height:min(100vw,70vh)}aside{border-left:0;border-top:1px solid var(--line)}}
+@media(max-width:600px){.menu{position:static}#menu{left:16px;right:16px;width:auto}}
+/* Phones and narrow windows: the visual stays pinned at the top while the controls scroll under it. */
+@media(max-width:900px){main{grid-template-columns:1fr;height:auto;min-height:0}#stage{position:sticky;top:0;z-index:4;height:min(100vw,46vh);height:min(100vw,46svh);box-shadow:0 6px 16px #0004}aside{border-left:0;border-top:1px solid var(--line)}#stats{font-size:12px;left:8px;bottom:6px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
