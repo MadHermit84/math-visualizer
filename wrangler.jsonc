@@ -1,8 +1,8 @@
-// Cloudflare Workers config: serve this folder as a static site (no server code).
+// Cloudflare Workers config: serve the public/ folder as a static site (no server code).
 {
   "name": "mathvisualizer",
   "compatibility_date": "2025-06-01",
   "assets": {
-    "directory": "."
+    "directory": "./public"
   }
 }
