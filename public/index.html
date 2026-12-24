@@ -18,7 +18,7 @@ h1{font:700 22px/1.05 "Space Grotesk",sans-serif;margin:0}
 header{position:relative;z-index:5}
 .menu{position:relative}
 #menubtn{display:flex;align-items:center;gap:10px;font:600 15px Inter,sans-serif;padding:8px 16px;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
-#menu{position:absolute;top:calc(100% + 6px);left:0;width:min(340px,calc(100vw - 32px));background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px #0003;padding:6px}
+#menu{position:absolute;top:calc(100% + 6px);left:0;width:min(340px,calc(100vw - 32px));background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px #0003;padding:6px;max-height:calc(100vh - 90px);overflow-y:auto;z-index:10}
 #menu button{display:block;width:100%;text-align:left;background:none;border:0;border-radius:8px;padding:10px 12px;color:var(--ink);cursor:pointer;font:600 15px/1.3 Inter,sans-serif}
 #menu button small{display:block;font-weight:400;font-size:13px;color:var(--mute);margin-top:2px}
 #menu button:hover,#menu button:focus-visible{background:light-dark(#eef1f8,#1a2238);outline:none}
@@ -847,7 +847,563 @@ const golden = {
 /* ---------- App shell ---------- */
 ellipses.blurb = 'Nested ellipses that twist until they touch';
 stripes.blurb = 'Reaction–diffusion: thin lines, maze, rings or spokes';
-const visuals = [ellipses, polygons, stripes, golden, mandelbrot, julia];
+/* ---------- Shared helpers for the curve and point visuals ---------- */
+const mixRGB = (A, B, t, k = 1) => `rgb(${[0, 1, 2].map(i => Math.round(255*k*(A[i] + (B[i] - A[i])*t))).join(',')})`;
+const gcd = (a, b) => { a = Math.abs(Math.round(a)); b = Math.abs(Math.round(b)); while (b) [a, b] = [b, a % b]; return a || 1; };
+// Draw a long polyline in chunks so its colour can run from A to B along its length.
+function strokeGradient(ctx, pts, A, B, width, upto = pts.length) {
+  ctx.lineWidth = width; ctx.lineJoin = ctx.lineCap = 'round';
+  const step = Math.max(2, Math.ceil(pts.length/240));
+  for (let i = 0; i < upto - 1; i += step) {
+    ctx.beginPath(); ctx.moveTo(...pts[i]);
+    for (let j = i + 1; j <= Math.min(i + step, upto - 1); j++) ctx.lineTo(...pts[j]);
+    ctx.strokeStyle = mixRGB(A, B, i/pts.length); ctx.stroke();
+  }
+}
+// Fit points (in any units) into the canvas with a margin; returns mapped points.
+function fitPts(pts, w, h, m = 20, keepCentre = false) {
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const [x, y] of pts) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (keepCentre) { const a = Math.max(-x0, x1, -y0, y1); x0 = y0 = -a; x1 = y1 = a; }
+  const s = Math.min((w - 2*m)/((x1 - x0) || 1), (h - 2*m)/((y1 - y0) || 1));
+  const ox = w/2 - s*(x0 + x1)/2, oy = h/2 - s*(y0 + y1)/2;
+  return { pts: pts.map(([x, y]) => [ox + s*x, oy + s*y]), s, ox, oy };
+}
+// Density image: count hits per device pixel, then shade with a log curve from ground to ink.
+function densityImage(ctx, W, H, counts, bg, fg, gamma, tint) {
+  let max = 1; for (let i = 0; i < counts.length; i++) if (counts[i] > max) max = counts[i];
+  const img = ctx.createImageData(W, H), d = img.data, lm = Math.log(max + 1);
+  for (let i = 0; i < counts.length; i++) {
+    const t = counts[i] ? (Math.log(counts[i] + 1)/lm)**gamma : 0, c = tint ? tint(i) : fg;
+    d[i*4] = 255*(bg[0] + (c[0] - bg[0])*t); d[i*4 + 1] = 255*(bg[1] + (c[1] - bg[1])*t); d[i*4 + 2] = 255*(bg[2] + (c[2] - bg[2])*t); d[i*4 + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+}
+// Small seeded random generator, so "randomness" stays the same until you ask for a new seed.
+const rng = seed => () => { seed = (seed*1664525 + 1013904223) >>> 0; return seed/4294967296; };
+const TAU = 2*Math.PI;
+
+/* ---------- Visual: Harmonograph ---------- */
+const harmonograph = {
+  id: 'harmonograph', name: 'Harmonograph', blurb: 'Swinging pendulums with friction draw fading curves',
+  desc: 'Two pendulums swing a pen left–right and two swing the paper up–down. Friction slowly dies the swing away, so the curve spirals inward. Nearly equal frequencies make the figure drift and weave.',
+  params: [
+    { id: 'f1', label: 'x pendulum 1 frequency', min: 0.5, max: 8, step: 0.001, value: 3 },
+    { id: 'f2', label: 'x pendulum 2 frequency', min: 0.5, max: 8, step: 0.001, value: 2.01 },
+    { id: 'f3', label: 'y pendulum 1 frequency', min: 0.5, max: 8, step: 0.001, value: 3.003 },
+    { id: 'f4', label: 'y pendulum 2 frequency', min: 0.5, max: 8, step: 0.001, value: 2 },
+    { id: 'p1', label: 'x phase (φ)', min: 0, max: 360, step: 1, value: 90 },
+    { id: 'p3', label: 'y phase (ψ)', min: 0, max: 360, step: 1, value: 0 },
+    { id: 'damp', label: 'Friction (d)', min: 0, max: 0.03, step: 0.0001, value: 0.004, hint: '0 = no friction: the curve repeats for ever' },
+    { id: 'T', label: 'Drawing time', min: 20, max: 400, step: 1, value: 160 },
+    { id: 'width', label: 'Line width', min: 0.3, max: 3, step: 0.1, value: 0.8 },
+  ],
+  presets: [
+    ['Classic', { f1: 3, f2: 2.01, f3: 3.003, f4: 2, p1: 90, p3: 0, damp: 0.004 }],
+    ['Lissajous 3:2', { f1: 3, f2: 3, f3: 2, f4: 2, p1: 90, p3: 0, damp: 0 }],
+    ['Lissajous 5:4', { f1: 5, f2: 5, f3: 4, f4: 4, p1: 45, p3: 0, damp: 0 }],
+    ['Slow weave', { f1: 2, f2: 2.002, f3: 2.001, f4: 2, p1: 90, p3: 30, damp: 0.002 }],
+    ['Rosette', { f1: 1, f2: 3.003, f3: 1, f4: 3, p1: 90, p3: 0, damp: 0.006 }],
+  ],
+  colors: [{ id: 'c1', label: 'Start colour', value: '#ffd166' }, { id: 'c2', label: 'End colour', value: '#ef476f' }],
+  actions: [{ id: 'play', label: 'Draw', pri: true, run: () => play() }],
+  total: () => 400,
+  draw(ctx, w, h, p, reveal) {
+    const N = Math.round(p.T*80), dt = p.T/N, a = p.p1*Math.PI/180, b = p.p3*Math.PI/180, pts = [];
+    for (let i = 0; i <= N; i++) {
+      const t = i*dt, e = Math.exp(-p.damp*t);
+      pts.push([e*(Math.sin(p.f1*t + a) + Math.sin(p.f2*t)), e*(Math.sin(p.f3*t + b) + Math.sin(p.f4*t))]);
+    }
+    const S = Math.min(w, h)/2 - 16, P = pts.map(([x, y]) => [w/2 + S*x/2, h/2 - S*y/2]);
+    const upto = reveal ? Math.max(2, Math.round(P.length*reveal/400)) : P.length;
+    strokeGradient(ctx, P, hex3(p.c1), hex3(p.c2), p.width, upto);
+    return { stats: `t from 0 to ${p.T} · swing left at the end: ${fmt(100*Math.exp(-p.damp*p.T), 1)}%` };
+  },
+  formula(p) {
+    return [
+      ['x(t) = e^{-dt}\\left[\\sin(f_1 t + \\varphi) + \\sin(f_2 t)\\right]', `f_1 = ${p.f1},\\ f_2 = ${p.f2},\\ \\varphi = ${p.p1}^\\circ`,
+        'The pen’s left–right position: the sum of two pendulums.'],
+      ['y(t) = e^{-dt}\\left[\\sin(f_3 t + \\psi) + \\sin(f_4 t)\\right]', `f_3 = ${p.f3},\\ f_4 = ${p.f4},\\ \\psi = ${p.p3}^\\circ`,
+        'The paper’s up–down position, from the other two pendulums.'],
+      ['e^{-dt}', `d = ${p.damp},\\quad e^{-d\\,T} = ${fmt(Math.exp(-p.damp*p.T), 3)}`,
+        'Friction: every swing loses the same fraction of its size, so the drawing spirals in towards the centre.'],
+      ['\\frac{f_x}{f_y} = \\frac{p}{q} \\;\\Rightarrow\\; \\text{a closed Lissajous figure}', `\\frac{f_1}{f_3} = ${fmt(p.f1/p.f3, 4)}`,
+        'With no friction and whole-number frequency ratios the curve closes on itself. A tiny detuning (3 against 3.003) makes it drift slowly, which gives the woven look.'],
+    ];
+  },
+  footnote: 'Real harmonographs were Victorian parlour machines: a pen on one pendulum, a table on another.'
+};
+
+/* ---------- Visual: Fourier epicycles ---------- */
+const FSHAPES = {
+  heart: t => [16*Math.sin(t)**3, -(13*Math.cos(t) - 5*Math.cos(2*t) - 2*Math.cos(3*t) - Math.cos(4*t))],
+  star: t => { const k = t/TAU*10, i = Math.floor(k), f = k - i, r = j => j % 2 ? 0.42 : 1, a = j => -Math.PI/2 + j*TAU/10;
+    const p0 = [r(i)*Math.cos(a(i)), r(i)*Math.sin(a(i))], p1 = [r(i + 1)*Math.cos(a(i + 1)), r(i + 1)*Math.sin(a(i + 1))];
+    return [p0[0] + (p1[0] - p0[0])*f, p0[1] + (p1[1] - p0[1])*f]; },
+  square: t => { const k = t/TAU*4, i = Math.floor(k) % 4, f = k - Math.floor(k), c = [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]];
+    return [c[i][0] + (c[i + 1][0] - c[i][0])*f, c[i][1] + (c[i + 1][1] - c[i][1])*f]; },
+  infinity: t => [Math.cos(t)/(1 + Math.sin(t)**2), Math.sin(t)*Math.cos(t)/(1 + Math.sin(t)**2)],
+  fish: t => [Math.cos(t) - Math.sin(t)**2/Math.SQRT2, Math.cos(t)*Math.sin(t)],
+};
+function fourierCoeffs(shape, M = 256) {
+  const z = Array.from({ length: M }, (_, m) => FSHAPES[shape](TAU*m/M));
+  const C = [];
+  for (let k = -M/2; k < M/2; k++) {
+    let re = 0, im = 0;
+    for (let m = 0; m < M; m++) { const a = -TAU*k*m/M; re += z[m][0]*Math.cos(a) - z[m][1]*Math.sin(a); im += z[m][0]*Math.sin(a) + z[m][1]*Math.cos(a); }
+    C.push({ k, re: re/M, im: im/M, amp: Math.hypot(re, im)/M });
+  }
+  C.sort((a, b) => (a.k === 0 ? -1 : b.k === 0 ? 1 : b.amp - a.amp));
+  return { z, C };
+}
+const fourierCache = {};
+const fourier = {
+  id: 'fourier', name: 'Fourier epicycles', blurb: 'Circles on circles that trace any shape',
+  desc: 'Any closed shape can be traced by a chain of spinning circles, each turning at a whole-number speed. The biggest circles give the rough outline; adding smaller, faster ones adds detail.',
+  params: [
+    { id: 'K', label: 'Number of circles', min: 1, max: 128, step: 1, value: 12, hint: 'The largest circles first. Watch the outline sharpen as you add more.' },
+    { id: 't', label: 'Time (t)', min: 0, max: 1, step: 0.001, value: 0.15, hint: 'Where the circles are along one full turn. “Trace” animates it.' },
+    { id: 'width', label: 'Line width', min: 0.5, max: 4, step: 0.1, value: 2 },
+  ],
+  switches: [{ id: 'shape', label: 'Shape', options: [['heart', 'Heart'], ['star', 'Star'], ['square', 'Square'], ['infinity', '∞'], ['fish', 'Fish']], value: 'star' }],
+  toggles: [{ id: 'target', label: 'Show the target shape', value: true }, { id: 'circles', label: 'Show the circles', value: true }],
+  colors: [{ id: 'c1', label: 'Trace colour', value: '#ffd166' }, { id: 'c2', label: 'Circle colour', value: '#6fb7ff' }],
+  actions: [{ id: 'play', label: 'Trace', pri: true, run: () => play() }],
+  total: () => 360,
+  draw(ctx, w, h, p, reveal) {
+    const F = fourierCache[p.shape] ||= fourierCoeffs(p.shape), K = Math.min(p.K, F.C.length);
+    const t = reveal ? reveal/360 : p.t;
+    let X0 = Infinity, X1 = -Infinity, Y0 = Infinity, Y1 = -Infinity;
+    for (const [x, y] of F.z) { X0 = Math.min(X0, x); X1 = Math.max(X1, x); Y0 = Math.min(Y0, y); Y1 = Math.max(Y1, y); }
+    const s = Math.min(w, h)*0.42/Math.max(X1 - X0, Y1 - Y0)*1.6, cx = w/2 - s*(X0 + X1)/2, cy = h/2 - s*(Y0 + Y1)/2;
+    const at = (tt, n) => { let x = 0, y = 0; for (let i = 0; i < n; i++) { const c = F.C[i], a = TAU*c.k*tt; x += c.re*Math.cos(a) - c.im*Math.sin(a); y += c.re*Math.sin(a) + c.im*Math.cos(a); } return [cx + s*x, cy + s*y]; };
+    const A = hex3(p.c1), B = hex3(p.c2);
+    if (p.target) { ctx.strokeStyle = 'rgba(255,255,255,.18)'; ctx.lineWidth = 1; ctx.beginPath(); F.z.forEach(([x, y], i) => i ? ctx.lineTo(cx + s*x, cy + s*y) : ctx.moveTo(cx + s*x, cy + s*y)); ctx.closePath(); ctx.stroke(); }
+    // the curve the K circles trace: full turn faint, the part up to t bright
+    const N = 700, path = Array.from({ length: N + 1 }, (_, i) => at(i/N, K));
+    ctx.lineWidth = p.width; ctx.lineJoin = ctx.lineCap = 'round';
+    ctx.strokeStyle = mixRGB(A, A, 0, 0.35); ctx.beginPath(); path.forEach((q, i) => i ? ctx.lineTo(...q) : ctx.moveTo(...q)); ctx.stroke();
+    ctx.strokeStyle = mixRGB(A, A, 0); ctx.beginPath(); path.slice(0, Math.round(N*t) + 1).forEach((q, i) => i ? ctx.lineTo(...q) : ctx.moveTo(...q)); ctx.stroke();
+    if (p.circles) {
+      let x = cx + s*F.C[0].re, y = cy + s*F.C[0].im;
+      ctx.lineWidth = 1;
+      for (let i = 1; i < K; i++) {
+        const c = F.C[i], a = TAU*c.k*t, nx = x + s*(c.re*Math.cos(a) - c.im*Math.sin(a)), ny = y + s*(c.re*Math.sin(a) + c.im*Math.cos(a));
+        ctx.strokeStyle = mixRGB(B, B, 0, 0.45); ctx.beginPath(); ctx.arc(x, y, s*c.amp, 0, TAU); ctx.stroke();
+        ctx.strokeStyle = mixRGB(B, B, 0); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(nx, ny); ctx.stroke();
+        x = nx; y = ny;
+      }
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, 3.5, 0, TAU); ctx.fill();
+    }
+    let err = 0; for (let m = 0; m < F.z.length; m += 4) { const q = at(m/F.z.length, K); err = Math.max(err, Math.hypot(q[0] - (cx + s*F.z[m][0]), q[1] - (cy + s*F.z[m][1]))); }
+    return { stats: `${K} circles · t = ${fmt(t, 3)} · largest miss ${fmt(err, 1)} px` };
+  },
+  formula(p) {
+    const F = fourierCache[p.shape] ||= fourierCoeffs(p.shape), K = Math.min(p.K, F.C.length);
+    const top = F.C.slice(1, 4).map(c => `${c.k > 0 ? '+' : ''}${c.k}`).join(',\\ ');
+    return [
+      ['z(t) = x(t) + i\\,y(t),\\qquad t \\in [0, 1)', '\\text{the shape as one complex number per moment}',
+        'Write each point of the shape as a complex number, travelling once round the shape as t goes from 0 to 1.'],
+      ['c_k = \\frac{1}{M}\\sum_{m=0}^{M-1} z\\!\\left(\\tfrac{m}{M}\\right) e^{-2\\pi i k m/M}', `M = 256,\\quad k = -128, \\dots, 127`,
+        'The discrete Fourier transform: how much of the shape spins at speed k. Each cₖ is one circle, with radius |cₖ| and starting angle arg cₖ.'],
+      ['z_K(t) = \\sum_{\\text{largest } K} c_k\\, e^{2\\pi i k t}', `K = ${K},\\quad \\text{next speeds after the centre: } k = ${top}`,
+        'Chain the circles end to end, biggest first: each spins k turns while t goes once round. The tip of the last circle draws the shape.'],
+      ['\\lim_{K\\to\\infty} z_K(t) = z(t)', `\\text{circles used: } ${K} \\text{ of } 256`,
+        'With every circle the trace is exact. Sharp corners (star, square) need many small fast circles, which is why they stay rounded with few.'],
+    ];
+  },
+  footnote: 'Speed k turns k times per loop; negative k turns the other way.'
+};
+
+/* ---------- Visual: Lorenz attractor ---------- */
+const lorenz = {
+  id: 'lorenz', name: 'Lorenz attractor', blurb: 'The butterfly of chaos from three equations',
+  desc: 'Three simple equations for convection in air. The path never repeats and never settles, looping round two lobes in an order that cannot be predicted: the famous butterfly of chaos.',
+  params: [
+    { id: 'sigma', label: 'σ (sigma)', min: 0, max: 20, step: 0.1, value: 10 },
+    { id: 'rho', label: 'ρ (rho)', min: 0, max: 60, step: 0.1, value: 28, hint: 'Below about 24.7 the path settles to a fixed point; above it, chaos.' },
+    { id: 'beta', label: 'β (beta)', min: 0.1, max: 6, step: 0.001, value: 2.667 },
+    { id: 'steps', label: 'Steps', min: 1000, max: 80000, step: 1000, value: 25000 },
+    { id: 'view', label: 'Turn the view', min: 0, max: 360, step: 1, value: 0 },
+    { id: 'width', label: 'Line width', min: 0.2, max: 2, step: 0.1, value: 0.6 },
+  ],
+  toggles: [{ id: 'twin', label: 'Butterfly effect: add a second path starting 0.00001 away', value: false }],
+  colors: [{ id: 'c1', label: 'Start colour', value: '#4cc9f0' }, { id: 'c2', label: 'End colour', value: '#f72585' }, { id: 'c3', label: 'Second path colour', value: '#ffd166' }],
+  actions: [{ id: 'play', label: 'Draw', pri: true, run: () => play() }],
+  total: () => 300,
+  path(p, x, y, z) {
+    const dt = 0.005, f = (x, y, z) => [p.sigma*(y - x), x*(p.rho - z) - y, x*y - p.beta*z], out = [];
+    for (let i = 0; i < p.steps; i++) {   // fourth-order Runge–Kutta
+      const k1 = f(x, y, z), k2 = f(x + dt/2*k1[0], y + dt/2*k1[1], z + dt/2*k1[2]);
+      const k3 = f(x + dt/2*k2[0], y + dt/2*k2[1], z + dt/2*k2[2]), k4 = f(x + dt*k3[0], y + dt*k3[1], z + dt*k3[2]);
+      x += dt/6*(k1[0] + 2*k2[0] + 2*k3[0] + k4[0]); y += dt/6*(k1[1] + 2*k2[1] + 2*k3[1] + k4[1]); z += dt/6*(k1[2] + 2*k2[2] + 2*k3[2] + k4[2]);
+      if (!isFinite(x + y + z)) break;
+      out.push([x, y, z]);
+    }
+    return out;
+  },
+  draw(ctx, w, h, p, reveal) {
+    const a = p.view*Math.PI/180, proj = ([x, y, z]) => [x*Math.cos(a) - y*Math.sin(a), -z];
+    const P1 = this.path(p, 1, 1, 1), P2 = p.twin ? this.path(p, 1.00001, 1, 1) : [];
+    const { pts } = fitPts([...P1, ...P2].map(proj), w, h, 16);
+    const upto = reveal ? Math.max(2, Math.round(P1.length*reveal/300)) : P1.length;
+    strokeGradient(ctx, pts.slice(0, P1.length), hex3(p.c1), hex3(p.c2), p.width, upto);
+    let sep = '';
+    if (p.twin && P2.length) {
+      const q = pts.slice(P1.length), C = hex3(p.c3);
+      ctx.strokeStyle = mixRGB(C, C, 0); ctx.lineWidth = p.width; ctx.beginPath();
+      q.slice(0, upto).forEach((pt, i) => i ? ctx.lineTo(...pt) : ctx.moveTo(...pt)); ctx.stroke();
+      const i = Math.min(upto, P1.length, P2.length) - 1, d = Math.hypot(P1[i][0] - P2[i][0], P1[i][1] - P2[i][1], P1[i][2] - P2[i][2]);
+      sep = ` · paths now ${fmt(d, 3)} apart (started 0.00001)`;
+    }
+    return { stats: `${Math.min(upto, P1.length).toLocaleString()} steps of 0.005${sep}` };
+  },
+  formula(p) {
+    const r = p.beta*(p.rho - 1);
+    return [
+      ['\\dot x = \\sigma\\,(y - x)', `\\sigma = ${p.sigma}`, 'x: how fast the air is turning over.'],
+      ['\\dot y = x\\,(\\rho - z) - y', `\\rho = ${p.rho}`, 'y: the temperature difference between rising and falling air.'],
+      ['\\dot z = x\\,y - \\beta\\,z', `\\beta = ${p.beta}`, 'z: how far the temperature profile is bent from a straight line.'],
+      ['C_\\pm = \\left(\\pm\\sqrt{\\beta(\\rho - 1)},\\ \\pm\\sqrt{\\beta(\\rho - 1)},\\ \\rho - 1\\right)', r > 0 ? `C_\\pm = (\\pm ${fmt(Math.sqrt(r), 3)},\\ \\pm ${fmt(Math.sqrt(r), 3)},\\ ${fmt(p.rho - 1, 2)})` : '\\rho \\le 1:\\ \\text{only the origin}',
+        'The centres of the two lobes. For ρ above about 24.74 (with σ = 10, β = 8/3) they stop attracting and the path loops between them for ever.'],
+      ['\\mathbf{x}_{n+1} = \\mathbf{x}_n + \\tfrac{\\Delta t}{6}(k_1 + 2k_2 + 2k_3 + k_4)', `\\Delta t = 0.005,\\quad ${p.steps}\\ \\text{steps from } (1, 1, 1)`,
+        'Solved step by step with the fourth-order Runge–Kutta method.'],
+    ];
+  },
+  footnote: 'Edward Lorenz found this in 1963 and the “butterfly effect” is named after it: two paths that start almost together soon go completely different ways.'
+};
+
+/* ---------- Visual: Clifford attractor ---------- */
+const clifford = {
+  id: 'clifford', name: 'Clifford attractor', blurb: 'A million points from two lines of trigonometry',
+  desc: 'Jump a point around and around with two short sine rules. It never repeats, yet the points pile up into a delicate, smoky shape. Brighter means visited more often.',
+  params: [
+    { id: 'a', label: 'a', min: -3, max: 3, step: 0.001, value: -1.4 },
+    { id: 'b', label: 'b', min: -3, max: 3, step: 0.001, value: 1.6 },
+    { id: 'c', label: 'c', min: -3, max: 3, step: 0.001, value: 1 },
+    { id: 'd', label: 'd', min: -3, max: 3, step: 0.001, value: 0.7 },
+    { id: 'n', label: 'Points (thousands)', min: 50, max: 3000, step: 50, value: 800 },
+    { id: 'gamma', label: 'Brightness', min: 0.15, max: 1.5, step: 0.01, value: 0.55 },
+  ],
+  presets: [
+    ['Smoke', { a: -1.4, b: 1.6, c: 1, d: 0.7 }],
+    ['Ribbon', { a: 1.7, b: 1.7, c: 0.6, d: 1.2 }],
+    ['Shell', { a: -1.7, b: 1.3, c: -0.1, d: -1.2 }],
+    ['Lace', { a: -1.8, b: -2, c: -0.5, d: -0.9 }],
+    ['Wings', { a: 1.5, b: -1.8, c: 1.6, d: 0.9 }],
+  ],
+  colors: [{ id: 'bg', label: 'Background', value: '#05070f' }, { id: 'fg', label: 'Point colour', value: '#ffcf8a' }],
+  draw(ctx, w, h, p) {
+    const W = ctx.canvas.width, H = ctx.canvas.height, counts = new Uint32Array(W*H);
+    const sx = 1 + Math.abs(p.c), sy = 1 + Math.abs(p.d), s = Math.min(W/(2*sx), H/(2*sy))*0.94;
+    let x = 0.1, y = 0.1; const N = p.n*1000;
+    for (let i = 0; i < N; i++) {
+      const nx = Math.sin(p.a*y) + p.c*Math.cos(p.a*x), ny = Math.sin(p.b*x) + p.d*Math.cos(p.b*y);
+      x = nx; y = ny;
+      if (i > 100) { const X = W/2 + x*s | 0, Y = H/2 - y*s | 0; if (X >= 0 && X < W && Y >= 0 && Y < H) counts[Y*W + X]++; }
+    }
+    densityImage(ctx, W, H, counts, hex3(p.bg), hex3(p.fg), p.gamma);
+    return { stats: `${(N/1e6).toFixed(2)} million points` };
+  },
+  formula(p) {
+    return [
+      ['x_{n+1} = \\sin(a\\,y_n) + c\\,\\cos(a\\,x_n)', `a = ${p.a},\\quad c = ${p.c}`, 'The next x comes from the current point.'],
+      ['y_{n+1} = \\sin(b\\,x_n) + d\\,\\cos(b\\,y_n)', `b = ${p.b},\\quad d = ${p.d}`, 'And the next y.'],
+      ['|x| \\le 1 + |c|,\\quad |y| \\le 1 + |d|', `|x| \\le ${fmt(1 + Math.abs(p.c), 3)},\\quad |y| \\le ${fmt(1 + Math.abs(p.d), 3)}`, 'Sines and cosines stay between −1 and 1, so the points can never escape this box.'],
+      ['\\text{brightness} = \\left(\\frac{\\log(1 + \\text{hits})}{\\log(1 + \\text{max hits})}\\right)^{\\gamma}', `${p.n}{,}000\\ \\text{points},\\quad \\gamma = ${p.gamma}`, 'Each pixel counts how often it was landed on. The log curve lets faint wisps and dense cores show together.'],
+    ];
+  },
+  footnote: 'Named after Clifford Pickover, who popularised these maps. Some a, b, c, d settle into a few dots instead of a cloud; nudge them and the shape comes back.'
+};
+
+/* ---------- Visual: Spirograph ---------- */
+const spiro = {
+  id: 'spirograph', name: 'Spirograph', blurb: 'A gear rolling inside or around a ring',
+  desc: 'A small toothed gear rolls inside (or outside) a ring, and a pen in a hole of the gear draws the path. The tooth counts decide how many loops the drawing has before it closes.',
+  params: [
+    { id: 'R', label: 'Ring teeth (R)', min: 24, max: 150, step: 1, value: 96 },
+    { id: 'r', label: 'Gear teeth (r)', min: 6, max: 120, step: 1, value: 52 },
+    { id: 'd', label: 'Pen hole (d, as a fraction of the gear)', min: 0, max: 1.5, step: 0.01, value: 0.8 },
+    { id: 'width', label: 'Line width', min: 0.3, max: 4, step: 0.1, value: 1.2 },
+  ],
+  switches: [{ id: 'side', label: 'Gear rolls', options: [['in', 'Inside the ring'], ['out', 'Outside the ring']], value: 'in' }],
+  presets: [
+    ['96 / 52', { R: 96, r: 52, d: 0.8 }], ['105 / 30', { R: 105, r: 30, d: 0.9 }], ['144 / 84', { R: 144, r: 84, d: 0.7 }],
+    ['Star 100 / 40', { R: 100, r: 40, d: 1 }], ['Dense 150 / 37', { R: 150, r: 37, d: 0.75 }],
+  ],
+  toggles: [{ id: 'gears', label: 'Show the ring and gear', value: true }],
+  colors: [{ id: 'c1', label: 'Start colour', value: '#06d6a0' }, { id: 'c2', label: 'End colour', value: '#118ab2' }],
+  actions: [{ id: 'play', label: 'Roll', pri: true, run: () => play() }],
+  total: () => 400,
+  draw(ctx, w, h, p, reveal) {
+    const inside = p.side === 'in', R = p.R, r = p.r, d = p.d*r;
+    if (inside && r >= R) return { stats: 'The gear must have fewer teeth than the ring to roll inside it.' };
+    const g = gcd(R, r), turns = r/g, T = TAU*turns, N = Math.round(1200*turns);
+    const k = inside ? (R - r)/r : (R + r)/r, C = inside ? R - r : R + r;
+    const at = t => inside ? [C*Math.cos(t) + d*Math.cos(k*t), C*Math.sin(t) - d*Math.sin(k*t)] : [C*Math.cos(t) - d*Math.cos(k*t), C*Math.sin(t) - d*Math.sin(k*t)];
+    const ext = inside ? Math.max(R, C + d) : C + Math.max(r, d), S = (Math.min(w, h)/2 - 14)/ext;
+    const P = Array.from({ length: N + 1 }, (_, i) => { const [x, y] = at(T*i/N); return [w/2 + S*x, h/2 + S*y]; });
+    const upto = reveal ? Math.max(2, Math.round(P.length*reveal/400)) : P.length;
+    strokeGradient(ctx, P, hex3(p.c1), hex3(p.c2), p.width, upto);
+    if (p.gears) {
+      const t = T*(upto - 1)/N, gx = w/2 + S*C*Math.cos(t), gy = h/2 + S*C*Math.sin(t);
+      ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(255,255,255,.35)';
+      ctx.beginPath(); ctx.arc(w/2, h/2, S*R, 0, TAU); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.beginPath(); ctx.arc(gx, gy, S*r, 0, TAU); ctx.stroke();
+      const [px, py] = P[upto - 1]; ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(px, py); ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(px, py, 3.5, 0, TAU); ctx.fill();
+    }
+    return { stats: `${R / g} loops · the gear goes round ${turns} time${turns > 1 ? 's' : ''} before the drawing closes` };
+  },
+  formula(p) {
+    const inside = p.side === 'in', g = gcd(p.R, p.r), s = inside ? '-' : '+';
+    return [
+      inside ? ['x(t) = (R - r)\\cos t + d\\cos\\!\\left(\\tfrac{R - r}{r}\\,t\\right)', `R = ${p.R},\\ r = ${p.r},\\ d = ${fmt(p.d*p.r, 2)}`, 'A hypotrochoid: the gear’s centre goes round a circle of radius R − r while the gear spins the other way.']
+             : ['x(t) = (R + r)\\cos t - d\\cos\\!\\left(\\tfrac{R + r}{r}\\,t\\right)', `R = ${p.R},\\ r = ${p.r},\\ d = ${fmt(p.d*p.r, 2)}`, 'An epitrochoid: the gear’s centre goes round a circle of radius R + r.'],
+      [`y(t) = (R ${s} r)\\sin t - d\\sin\\!\\left(\\tfrac{R ${s} r}{r}\\,t\\right)`, `\\tfrac{R ${s} r}{r} = ${fmt((inside ? p.R - p.r : p.R + p.r)/p.r, 4)}`, 'The gear spins this many times per trip round the ring.'],
+      ['\\text{loops} = \\frac{R}{\\gcd(R, r)},\\qquad \\text{trips round} = \\frac{r}{\\gcd(R, r)}', `\\gcd(${p.R}, ${p.r}) = ${g}:\\ ${p.R/g}\\ \\text{loops},\\ ${p.r/g}\\ \\text{trips}`,
+        'The pattern closes when the gear is back where it started with the same tooth touching. Tooth counts that share few factors make dense drawings.'],
+    ];
+  },
+  footnote: 'd = 1 puts the pen on the gear’s rim (sharp cusps); smaller d gives rounded loops, larger d gives loops that cross themselves.'
+};
+
+/* ---------- Visual: Rose curves ---------- */
+const rose = {
+  id: 'rose', name: 'Rose curves', blurb: 'r = cos(kθ): petals from one equation',
+  desc: 'In polar coordinates, r = cos(kθ) draws a flower. A whole-number k gives k or 2k petals; a fraction n/d gives roses that wind round several times. The Maurer mode joins points of the rose with straight lines.',
+  params: [
+    { id: 'n', label: 'Numerator (n)', min: 1, max: 12, step: 1, value: 5 },
+    { id: 'd', label: 'Denominator (d)', min: 1, max: 12, step: 1, value: 4 },
+    { id: 'step', label: 'Maurer step (degrees)', min: 1, max: 359, step: 1, value: 71, hint: 'Maurer mode only: the angle between joined points' },
+    { id: 'width', label: 'Line width', min: 0.3, max: 4, step: 0.1, value: 1.4 },
+  ],
+  switches: [{ id: 'mode', label: 'Draw as', options: [['curve', 'Rose curve'], ['maurer', 'Maurer rose']], value: 'curve' }],
+  presets: [['4 petals (k = 2)', { n: 2, d: 1 }], ['5 petals', { n: 5, d: 1 }], ['k = 5/4', { n: 5, d: 4 }], ['k = 7/3', { n: 7, d: 3 }], ['Maurer 6, 71°', { n: 6, d: 1, step: 71 }]],
+  colors: [{ id: 'c1', label: 'Start colour', value: '#ff70a6' }, { id: 'c2', label: 'End colour', value: '#ffd670' }],
+  actions: [{ id: 'play', label: 'Draw', pri: true, run: () => play() }],
+  total: () => 300,
+  info(p) { const g = gcd(p.n, p.d), n = p.n/g, d = p.d/g, odd = (n*d) % 2 === 1; return { n, d, k: n/d, period: odd ? Math.PI*d : TAU*d, petals: odd ? n : 2*n }; },
+  draw(ctx, w, h, p, reveal) {
+    const { k, period, petals } = this.info(p), S = Math.min(w, h)/2 - 16, A = hex3(p.c1), B = hex3(p.c2);
+    const pt = th => { const r = Math.cos(k*th); return [w/2 + S*r*Math.cos(th), h/2 - S*r*Math.sin(th)]; };
+    const N = 2400, P = Array.from({ length: N + 1 }, (_, i) => pt(period*i/N));
+    const f = reveal ? reveal/300 : 1;
+    if (p.mode === 'maurer') {
+      ctx.strokeStyle = 'rgba(255,255,255,.2)'; ctx.lineWidth = 1; ctx.beginPath(); P.forEach((q, i) => i ? ctx.lineTo(...q) : ctx.moveTo(...q)); ctx.stroke();
+      const M = Math.round(360*f), Q = Array.from({ length: M + 1 }, (_, m) => pt(m*p.step*Math.PI/180));
+      strokeGradient(ctx, Q, A, B, Math.max(0.5, p.width*0.6));
+    } else strokeGradient(ctx, P, A, B, p.width, Math.max(2, Math.round(P.length*f)));
+    return { stats: `k = ${fmt(k, 4)} · ${petals} petals · closes after θ = ${fmt(period/Math.PI, 0)}π` };
+  },
+  formula(p) {
+    const { n, d, k, period, petals } = this.info(p);
+    return [
+      ['r(\\theta) = \\cos(k\\,\\theta),\\qquad k = \\frac{n}{d}', `k = \\frac{${n}}{${d}} = ${fmt(k, 4)}`, 'Distance from the centre at each angle θ. Negative r points the opposite way, which is why petals appear on both sides.'],
+      ['(x, y) = \\big(r\\cos\\theta,\\ r\\sin\\theta\\big)', '\\theta \\text{ from 0 to the period}', 'Turn the polar point into screen coordinates.'],
+      ['\\text{petals} = \\begin{cases} n & n\\,d \\text{ odd} \\\\ 2n & \\text{otherwise} \\end{cases},\\qquad \\text{period} = \\begin{cases} \\pi d & n\\,d \\text{ odd} \\\\ 2\\pi d & \\text{otherwise} \\end{cases}', `${petals}\\ \\text{petals},\\ \\text{period} = ${fmt(period/Math.PI, 0)}\\pi`,
+        'With n/d in lowest terms. An odd product traces each petal twice per full turn, so it closes in half the time with half the petals.'],
+      ['\\text{Maurer: } P_m = \\big(r(m\\delta)\\cos(m\\delta),\\ r(m\\delta)\\sin(m\\delta)\\big),\\ m = 0..360', `\\delta = ${p.step}^\\circ`, 'Maurer roses (Peter Maurer, 1987) join 361 points of the rose, δ degrees apart, with straight lines.'],
+    ];
+  },
+  footnote: 'Rose curves were named by Guido Grandi around 1725.'
+};
+
+/* ---------- Visual: Chaos game ---------- */
+const chaos = {
+  id: 'chaos', name: 'Chaos game', blurb: 'Random jumps that build the Sierpiński triangle',
+  desc: 'Pick a corner at random and jump part of the way towards it, again and again. With a triangle and half-way jumps, the random points build the Sierpiński triangle. Rules about which corner may come next make new fractals.',
+  params: [
+    { id: 'n', label: 'Corners (n)', min: 3, max: 8, step: 1, value: 3 },
+    { id: 'ratio', label: 'Jump fraction (r)', min: 0.2, max: 0.9, step: 0.001, value: 0.5, hint: 'How far towards the chosen corner each jump goes' },
+    { id: 'pts', label: 'Points (thousands)', min: 10, max: 2000, step: 10, value: 400 },
+    { id: 'gamma', label: 'Brightness', min: 0.15, max: 1.5, step: 0.01, value: 0.5 },
+  ],
+  switches: [{ id: 'rule', label: 'Next corner', options: [['any', 'Any'], ['norepeat', 'Never the same twice'], ['noneighbor', 'Not next to the last']], value: 'any' }],
+  presets: [
+    ['Sierpiński triangle', { n: 3, ratio: 0.5 }], ['Square, no repeats', { n: 4, ratio: 0.5 }], ['Pentagon flakes', { n: 5, ratio: 0.618 }],
+    ['Hexagon', { n: 6, ratio: 0.667 }], ['Octagon', { n: 8, ratio: 0.707 }],
+  ],
+  toggles: [{ id: 'tint', label: 'Colour points by the corner they jumped to', value: true }],
+  colors: [{ id: 'bg', label: 'Background', value: '#05070f' }, { id: 'fg', label: 'Point colour', value: '#9be7ff' }],
+  draw(ctx, w, h, p) {
+    const W = ctx.canvas.width, H = ctx.canvas.height, n = p.n, counts = new Uint32Array(W*H), last = new Uint8Array(W*H);
+    const R = Math.min(W, H)/2*0.94, V = Array.from({ length: n }, (_, j) => [W/2 + R*Math.cos(-Math.PI/2 + TAU*j/n), H/2 + R*Math.sin(-Math.PI/2 + TAU*j/n) + (n === 3 ? R*0.2 : 0)]);
+    const rand = rng(12345); let x = W/2, y = H/2, prev = -1;
+    for (let i = 0, N = p.pts*1000; i < N; i++) {
+      let j;
+      do { j = rand()*n | 0; } while ((p.rule === 'norepeat' && j === prev) || (p.rule === 'noneighbor' && prev >= 0 && ((j - prev + n) % n === 1 || (prev - j + n) % n === 1)));
+      x += (V[j][0] - x)*p.ratio; y += (V[j][1] - y)*p.ratio; prev = j;
+      if (i > 20) { const k = (y | 0)*W + (x | 0); if (k >= 0 && k < counts.length) { counts[k]++; last[k] = j; } }
+    }
+    const hues = V.map((_, j) => hslRGB(360*j/n, 0.8, 0.65));
+    densityImage(ctx, W, H, counts, hex3(p.bg), hex3(p.fg), p.gamma, p.tint ? i => hues[last[i]] : null);
+    return { stats: `${p.pts}k jumps · ${n} corners · r = ${p.ratio}` };
+  },
+  formula(p) {
+    const n = p.n, rs = 1/(2*(1 + Array.from({ length: Math.floor(n/4) }, (_, k) => Math.cos(TAU*(k + 1)/n)).reduce((a, b) => a + b, 0)));
+    return [
+      ['\\mathbf{x}_{m+1} = \\mathbf{x}_m + r\\,(\\mathbf{v}_{j} - \\mathbf{x}_m),\\qquad j \\text{ chosen at random}', `n = ${n},\\quad r = ${p.ratio}`, 'Jump a fraction r of the way from the current point towards a randomly chosen corner vⱼ.'],
+      ['\\text{rule: } ' + ({ any: 'j \\text{ any corner}', norepeat: 'j_{m+1} \\ne j_m', noneighbor: 'j_{m+1} \\ne j_m \\pm 1' })[p.rule], ({ any: '\\text{no restriction}', norepeat: '\\text{never the same corner twice in a row}', noneighbor: '\\text{never a neighbour of the last corner}' })[p.rule],
+        'Restrictions on the next corner remove parts of the pattern and create new fractals; with a square and no rule the points just fill it evenly.'],
+      ['n = 3,\\ r = \\tfrac12 \\;\\Rightarrow\\; \\text{Sierpiński triangle},\\quad \\dim = \\log_2 3 \\approx 1.585', `\\text{“kissing” fraction for } n = ${n}:\\ r^{*} \\approx ${fmt(1 - rs, 3)}`,
+        'The triangle is made of 3 half-size copies of itself, which gives its fractal dimension. For other n, the jump fraction r* makes the copies just touch.'],
+    ];
+  },
+  footnote: 'The chaos game was named by Michael Barnsley (1988). However random the jumps, the same picture appears every time.'
+};
+function hslRGB(h, s, l) { const a = s*Math.min(l, 1 - l), f = n => { const k = (n + h/30) % 12; return l - a*Math.max(-1, Math.min(k - 3, 9 - k, 1)); }; return [f(0), f(8), f(4)]; }
+
+/* ---------- Visual: Fractal tree (L-system) ---------- */
+const tree = {
+  id: 'tree', name: 'Fractal tree', blurb: 'Each branch splits into smaller copies of itself',
+  desc: 'A trunk splits into branches, each branch splits again into shorter ones at the same angle, and so on. One rule repeated gives a whole tree; randomness makes it look grown instead of built.',
+  params: [
+    { id: 'depth', label: 'Depth (levels of branching)', min: 1, max: 14, step: 1, value: 11 },
+    { id: 'angle', label: 'Branch angle (α)', min: 0, max: 90, step: 0.5, value: 24 },
+    { id: 'ratio', label: 'Length ratio (s)', min: 0.5, max: 0.85, step: 0.005, value: 0.72 },
+    { id: 'kids', label: 'Branches per split', min: 2, max: 4, step: 1, value: 2 },
+    { id: 'lean', label: 'Lean (wind)', min: -20, max: 20, step: 0.5, value: 3 },
+    { id: 'rand', label: 'Randomness', min: 0, max: 1, step: 0.01, value: 0.25 },
+    { id: 'thick', label: 'Trunk thickness', min: 1, max: 30, step: 0.5, value: 12 },
+  ],
+  presets: [['Classic', { angle: 24, ratio: 0.72, kids: 2, lean: 3, rand: 0.25 }], ['Symmetric', { angle: 30, ratio: 0.7, kids: 2, lean: 0, rand: 0 }], ['Broom', { angle: 12, ratio: 0.78, kids: 3, lean: 0, rand: 0.2 }], ['Windswept', { angle: 22, ratio: 0.73, kids: 2, lean: 14, rand: 0.35 }], ['H-tree', { angle: 90, ratio: 0.707, kids: 2, lean: 0, rand: 0 }]],
+  colors: [{ id: 'c1', label: 'Trunk colour', value: '#8d5a3b' }, { id: 'c2', label: 'Tip colour', value: '#9be15d' }],
+  actions: [{ id: 'play', label: 'Grow', pri: true, run: () => play() }, { id: 'seed', label: 'New tree', run: () => { tree.seed = (Math.random()*1e9) | 0; update(); } }],
+  seed: 7,
+  total: p => p.depth,
+  draw(ctx, w, h, p, reveal) {
+    let depth = p.depth; while (p.kids**depth > 250000 && depth > 1) depth--;   // keep it under ~250k branches
+    const shown = Math.min(depth, reveal ?? depth), rand = rng(this.seed), A = hex3(p.c1), B = hex3(p.c2);
+    const L0 = h*(1 - p.ratio)*0.95, a = p.angle*Math.PI/180, lean = p.lean*Math.PI/180;
+    const levels = Array.from({ length: shown + 1 }, () => []);
+    const grow = (x, y, dir, len, lvl) => {
+      const x2 = x + len*Math.cos(dir), y2 = y + len*Math.sin(dir);
+      levels[lvl].push([x, y, x2, y2]);
+      if (lvl >= shown) return;
+      for (let c = 0; c < p.kids; c++) {
+        const spread = p.kids === 1 ? 0 : -a + 2*a*c/(p.kids - 1), jitter = (rand() - 0.5)*p.rand;
+        grow(x2, y2, dir + spread + lean + jitter*a*1.5, len*p.ratio*(1 + jitter*0.5), lvl + 1);
+      }
+    };
+    grow(w/2, h - 8, -Math.PI/2, L0, 0);
+    ctx.lineCap = 'round';
+    levels.forEach((segs, lvl) => {
+      ctx.strokeStyle = mixRGB(A, B, lvl/Math.max(1, depth)); ctx.lineWidth = Math.max(0.4, p.thick*p.ratio**(lvl*1.25));
+      ctx.beginPath(); for (const [x1, y1, x2, y2] of segs) { ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); } ctx.stroke();
+    });
+    const total = levels.reduce((s, l) => s + l.length, 0);
+    return { stats: `${total.toLocaleString()} branches · ${shown} levels${depth < p.depth ? ` (capped at ${depth} for speed)` : ''}` };
+  },
+  formula(p) {
+    const k = p.kids;
+    return [
+      ['F \\;\\to\\; F\\,[+F]\\,[-F]' + (k > 2 ? '\\,\\dots' : ''), `${k}\\ \\text{branches per split}`, 'The L-system rule: every branch F is replaced by itself plus new branches turned by +α and −α (brackets mean “branch off, then come back”).'],
+      ['L_k = L_0\\, s^{k}', `s = ${p.ratio},\\quad L_{${p.depth}} = ${fmt(p.ratio**p.depth, 4)}\\,L_0`, 'Each level is shorter by the same ratio s.'],
+      ['\\theta_{\\text{child}} = \\theta_{\\text{parent}} \\pm \\alpha + \\lambda + \\varepsilon', `\\alpha = ${p.angle}^\\circ,\\ \\lambda = ${p.lean}^\\circ,\\ \\varepsilon \\sim ${p.rand}\\cdot\\text{random}`, 'Branch angle, a steady lean like wind, and a random wobble.'],
+      ['\\text{branches} = \\sum_{k=0}^{D} b^{k} = \\frac{b^{D+1} - 1}{b - 1}', `b = ${k},\\ D = ${p.depth}:\\ ${((k**(p.depth + 1) - 1)/(k - 1)).toLocaleString()}`, 'The count doubles (or more) at every level, so a few more levels quickly mean hundreds of thousands of branches.'],
+    ];
+  },
+  footnote: 'L-systems were invented by the biologist Aristid Lindenmayer (1968) to model how plants grow. The H-tree preset (α = 90°, s = 1/√2) fills a rectangle.'
+};
+
+/* ---------- Visual: Voronoi cells ---------- */
+// Each cell is the box cut down by one half-plane per other seed (the side nearer its own seed).
+function clipHalf(poly, nx, ny, c, j) {   // keep points with nx*x + ny*y <= c; edges record the seed that made them
+  const out = [];
+  for (let i = 0; i < poly.length; i++) {
+    const A = poly[i], B = poly[(i + 1) % poly.length], da = nx*A[0] + ny*A[1] - c, db = nx*B[0] + ny*B[1] - c;
+    if (da <= 0) out.push(A);
+    if ((da <= 0) !== (db <= 0)) { const t = da/(da - db); out.push([A[0] + (B[0] - A[0])*t, A[1] + (B[1] - A[1])*t, j]); }
+  }
+  return out;
+}
+function voronoiCells(P, w, h) {
+  return P.map(([px, py], i) => {
+    let poly = [[0, 0, -1], [w, 0, -1], [w, h, -1], [0, h, -1]];
+    // nearest seeds first makes the polygon small quickly
+    const order = P.map((q, j) => [j, (q[0] - px)**2 + (q[1] - py)**2]).filter(([j]) => j !== i).sort((a, b) => a[1] - b[1]);
+    for (const [j, d2] of order) {
+      if (!poly.length) break;
+      let far = 0; for (const v of poly) far = Math.max(far, (v[0] - px)**2 + (v[1] - py)**2);
+      if (d2 > 4*far) break;   // this seed’s bisector is beyond every corner, and so are all later ones
+      const [qx, qy] = P[j];
+      poly = clipHalf(poly, qx - px, qy - py, ((qx*qx + qy*qy) - (px*px + py*py))/2, j);
+    }
+    return poly;
+  });
+}
+function polyArea(poly) { let a = 0, cx = 0, cy = 0; for (let i = 0; i < poly.length; i++) { const [x1, y1] = poly[i], [x2, y2] = poly[(i + 1) % poly.length], c = x1*y2 - x2*y1; a += c; cx += (x1 + x2)*c; cy += (y1 + y2)*c; } return a ? [a/2, cx/(3*a), cy/(3*a)] : [0, 0, 0]; }
+const voronoi = {
+  id: 'voronoi', name: 'Voronoi cells', blurb: 'Every point belongs to its nearest seed: drag the seeds',
+  desc: 'Scatter some seeds. Every spot on the screen belongs to the seed nearest to it, which splits the plane into cells, like cracked mud, giraffe skin or soap foam. Drag a seed to see its neighbours rearrange. Relaxing moves each seed to the middle of its cell, which evens the cells out.',
+  params: [
+    { id: 'n', label: 'Seeds', min: 3, max: 300, step: 1, value: 60 },
+    { id: 'relax', label: 'Relaxation steps (Lloyd)', min: 0, max: 40, step: 1, value: 0, hint: 'Each step moves every seed to the centre of its cell' },
+    { id: 'width', label: 'Edge width', min: 0, max: 6, step: 0.1, value: 1.5 },
+  ],
+  toggles: [{ id: 'fill', label: 'Fill the cells', value: true }, { id: 'seeds', label: 'Show the seeds', value: true }, { id: 'delaunay', label: 'Show the Delaunay triangles (neighbours joined)', value: false }],
+  colors: [{ id: 'c1', label: 'Cell colour 1', value: '#2a9d8f' }, { id: 'c2', label: 'Cell colour 2', value: '#e9c46a' }, { id: 'edge', label: 'Edge colour', value: '#0b0f1a' }],
+  actions: [{ id: 'seed', label: 'New seeds', pri: true, run: () => { voronoi.base = null; voronoi.seed = (Math.random()*1e9) | 0; update(); } }],
+  seed: 3, base: null, drag: -1, last: null,
+  points(n) {
+    if (!this.base) { const r = rng(this.seed); this.base = Array.from({ length: 300 }, () => [0.03 + 0.94*r(), 0.03 + 0.94*r(), r()]); }
+    return this.base.slice(0, n);
+  },
+  pointer(type, x, y) {   // drag the nearest seed (in the un-relaxed positions)
+    const L = this.last; if (!L) return false;
+    if (type === 'down') {
+      let best = -1, bd = 44*44;
+      L.P.forEach(([px, py], i) => { const d = (px - x)**2 + (py - y)**2; if (d < bd) { bd = d; best = i; } });
+      this.drag = best; return false;
+    }
+    if (type === 'up') { this.drag = -1; return false; }
+    if (this.drag < 0) return false;
+    this.base[this.drag][0] = Math.min(1, Math.max(0, x/L.w)); this.base[this.drag][1] = Math.min(1, Math.max(0, y/L.h));
+    if (L.relax) this.drag = -1;   // with relaxation on, seeds settle elsewhere, so a drag is a single nudge
+    return true;
+  },
+  draw(ctx, w, h, p) {
+    const B = this.points(p.n);
+    let P = B.map(([x, y]) => [x*w, y*h]), cells = voronoiCells(P, w, h);
+    for (let k = 0; k < p.relax; k++) { P = cells.map((c, i) => { const [a, cx, cy] = polyArea(c); return a > 0 ? [cx, cy] : P[i]; }); cells = voronoiCells(P, w, h); }
+    this.last = { P, w, h, relax: p.relax };
+    const A = hex3(p.c1), C = hex3(p.c2);
+    ctx.fillStyle = mixRGB(hex3(p.edge), hex3(p.edge), 0); ctx.fillRect(0, 0, w, h);
+    let edges = 0, area = 0;
+    cells.forEach((c, i) => {
+      if (c.length < 3) return;
+      ctx.beginPath(); c.forEach(([x, y], k) => k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath();
+      ctx.fillStyle = p.fill ? mixRGB(A, C, B[i][2]) : '#10141f'; ctx.fill();
+      if (p.width) { ctx.lineWidth = p.width; ctx.strokeStyle = mixRGB(hex3(p.edge), hex3(p.edge), 0); ctx.stroke(); }
+      edges += c.length; area += polyArea(c)[0];
+    });
+    if (p.delaunay) {
+      ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 1; ctx.beginPath();
+      cells.forEach((c, i) => c.forEach(v => { const j = v[2]; if (j > i) { ctx.moveTo(...P[i]); ctx.lineTo(...P[j]); } }));
+      ctx.stroke();
+    }
+    if (p.seeds) {
+      ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000a'; ctx.lineWidth = 1;
+      for (const [x, y] of P) { ctx.beginPath(); ctx.arc(x, y, 3.5, 0, TAU); ctx.fill(); ctx.stroke(); }
+    }
+    this.stats = { n: P.length, sides: edges/P.length, area: area/P.length };
+    return { stats: `${P.length} cells · ${fmt(edges/P.length, 2)} sides on average · drag a seed to move it` };
+  },
+  formula(p) {
+    const S = this.stats || { n: p.n, sides: 0, area: 0 };
+    return [
+      ['V_i = \\{\\, \\mathbf{x} : |\\mathbf{x} - \\mathbf{p}_i| \\le |\\mathbf{x} - \\mathbf{p}_j| \\ \\text{for every } j \\,\\}', `${S.n}\\ \\text{seeds}`, 'Cell i is every point at least as close to seed pᵢ as to any other seed.'],
+      ['(\\mathbf{p}_j - \\mathbf{p}_i)\\cdot\\mathbf{x} \\le \\tfrac12\\left(|\\mathbf{p}_j|^2 - |\\mathbf{p}_i|^2\\right)', '\\text{one straight cut per neighbour}', 'Being nearer pᵢ than pⱼ is one side of a straight line, the perpendicular bisector. So every cell is a convex polygon: the screen cut by all those lines.'],
+      ['\\mathbf{p}_i \\leftarrow \\mathbf{c}_i = \\frac{1}{6A_i}\\sum_k (\\mathbf{v}_k + \\mathbf{v}_{k+1})\\,(\\mathbf{v}_k \\times \\mathbf{v}_{k+1})', `${p.relax}\\ \\text{relaxation steps},\\ \\text{mean area } ${fmt(S.area, 0)}\\ \\text{px}^2`, 'Lloyd’s relaxation: move each seed to its cell’s centroid (from the shoelace formula over the cell’s corners vₖ) and recompute. Repeating it makes the cells even and nearly hexagonal, like a honeycomb.'],
+      ['V - E + F = 2 \\;\\Rightarrow\\; \\overline{\\text{sides}} \\to 6', `\\overline{\\text{sides}} = ${fmt(S.sides, 2)}`, 'Euler’s formula forces the cells to average almost exactly six sides (a little less here, because cells at the screen edge are cut off).'],
+      ['\\text{Delaunay: join } \\mathbf{p}_i,\\ \\mathbf{p}_j \\text{ when } V_i,\\ V_j \\text{ share an edge}', '\\text{the dual triangulation}', 'Switch on the Delaunay triangles to see it. No seed lies inside the circle through any triangle’s three corners.'],
+    ];
+  },
+  footnote: 'Named after Georgy Voronoi (1908). Cells like these show up in leaf veins, dragonfly wings, city zones around each fire station, and the coverage of mobile phone masts.'
+};
+
+const visuals = [ellipses, polygons, spiro, rose, harmonograph, fourier, stripes, golden, tree, chaos, voronoi, mandelbrot, julia, lorenz, clifford];
 let cur = null, state = {}, reveal = null, anim = 0, glide = 0;
 const $ = id => document.getElementById(id);
 const cv = $('cv'), ctx = cv.getContext('2d');
@@ -962,6 +1518,7 @@ function select(v) {
   // each GPU visual gets its own canvas (and so its own WebGL context)
   if (gl && !v.cv) { v.cv = document.createElement('canvas'); v.cv.setAttribute('aria-label', v.name); $('stage').insertBefore(v.cv, $('stats')); }
   for (const c of $('stage').querySelectorAll('canvas')) c.hidden = c !== (gl ? v.cv : cv);
+  cv.style.touchAction = v.pointer ? 'none' : ''; cv.style.cursor = v.pointer ? 'grab' : '';
   renderGallery(); renderParams(); readState();
   $('stats').textContent = '';
   if (gl) v.start(v.cv, state, api);
@@ -977,6 +1534,15 @@ const api = {
   setStats: t => { $('stats').textContent = t; },
   setParams: o => { for (const [k, x] of Object.entries(o)) { const el = $('p-' + k); if (el) el.value = x; } update(); },
 };
+// 2D visuals that take a pointer (Voronoi seeds) get CSS-pixel coordinates; they return true to redraw.
+const ptr = type => e => {
+  if (!cur.pointer || cur.kind === 'gl') return;
+  const r = cv.getBoundingClientRect();
+  if (type === 'down') cv.setPointerCapture(e.pointerId);
+  if (cur.pointer(type, e.clientX - r.left, e.clientY - r.top)) draw(), renderFormulaSoon();
+};
+cv.addEventListener('pointerdown', ptr('down')); cv.addEventListener('pointermove', ptr('move'));
+cv.addEventListener('pointerup', ptr('up')); cv.addEventListener('pointercancel', ptr('up'));
 let rt = 0;
 const ro = new ResizeObserver(() => { if (cur.kind === 'gl') { clearTimeout(rt); rt = setTimeout(() => cur.resize(), 200); } else draw(); });
 
