@@ -1,5 +1,7 @@
 # math-visualizer
 
+**Live site: https://mathvisualizer.madhermit.workers.dev/**
+
 An interactive maths art visualizer that runs in the browser. Pick a visual from the menu, drag the sliders and the picture updates live. Each visual has a **Formula** tab showing its equations with the current values plugged in.
 
 ## Visuals
@@ -14,4 +16,4 @@ An interactive maths art visualizer that runs in the browser. Pick a visual from
 
 It is a single page, `public/index.html`, with no build step. Open it in a browser, or serve the `public` folder with any static host. On Cloudflare, `wrangler.jsonc` publishes that folder and nothing else. The Turing stripes and fractal visuals need WebGL2.
 
-Each visual has its own link: add `#ellipses`, `#stripes`, `#golden`, `#mandelbrot` or `#julia` to the end of the address.
+Each visual has its own link: add `#ellipses`, `#stripes`, `#golden`, `#mandelbrot` or `#julia` to the end of the address, for example https://mathvisualizer.madhermit.workers.dev/#mandelbrot.
