@@ -1,0 +1,845 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Math visualizer</title>
+<meta name="claude:search" content="An interactive math art visualizer: pick a visual from the menu and drag sliders to change its parameters, with a formula panel showing the live equations. Visuals include the Mandelbrot and Julia sets with drag and scroll zoom, a golden-angle sunflower of seeds, petals or leaves, Turing reaction–diffusion stripes (free, rings or spokes) and nested twisting ellipses. Generative art, fractal explorer, phyllotaxis.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f3f5fa,#080c18);--panel:light-dark(#ffffff,#10162a);--ink:light-dark(#0b1020,#e8ecf6);--mute:light-dark(#5a6378,#97a0b8);--line:light-dark(#dde2ee,#222b45);--acc:#ff5a3c;--stage:#070b17}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;padding:14px 20px;border-bottom:1px solid var(--line)}
+h1{font:700 22px/1.05 "Space Grotesk",sans-serif;margin:0}
+header{position:relative;z-index:5}
+.menu{position:relative}
+#menubtn{display:flex;align-items:center;gap:10px;font:600 15px Inter,sans-serif;padding:8px 16px;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+#menu{position:absolute;top:calc(100% + 6px);left:0;width:min(340px,calc(100vw - 32px));background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px #0003;padding:6px}
+#menu button{display:block;width:100%;text-align:left;background:none;border:0;border-radius:8px;padding:10px 12px;color:var(--ink);cursor:pointer;font:600 15px/1.3 Inter,sans-serif}
+#menu button small{display:block;font-weight:400;font-size:13px;color:var(--mute);margin-top:2px}
+#menu button:hover,#menu button:focus-visible{background:light-dark(#eef1f8,#1a2238);outline:none}
+#menu button[aria-current=true]{box-shadow:inset 3px 0 var(--acc)}
+.clr{display:flex;align-items:center;gap:12px;font-size:14px;min-height:44px}
+.clr input{width:44px;height:32px;padding:0;border:1px solid var(--line);border-radius:6px;background:none;cursor:pointer}
+main{display:grid;grid-template-columns:minmax(0,1fr) 380px;height:calc(100vh - 69px);min-height:560px}
+#stage{position:relative;background:var(--stage)}
+[hidden]{display:none!important}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#stats{position:absolute;left:14px;bottom:12px;font-size:13px;color:#aab3cc;background:#070b17cc;padding:4px 10px;border-radius:6px}
+aside{background:var(--panel);border-left:1px solid var(--line);overflow-y:auto;padding:18px 20px 28px}
+h2{font:700 18px/1.2 "Space Grotesk",sans-serif;margin:0 0 4px}
+h3{font:600 13px/1.2 Inter,sans-serif;color:var(--mute);margin:22px 0 10px}
+.desc{color:var(--mute);font-size:14px;margin:0 0 6px}
+.ctl{margin:12px 0}
+.ctl label{display:flex;justify-content:space-between;font-size:14px;font-weight:500}
+.ctl output{font-variant-numeric:tabular-nums;color:var(--acc);font-weight:600}
+.ctl small{display:block;color:var(--mute);font-size:13px;line-height:1.35}
+input[type=range]{width:100%;height:32px;accent-color:var(--acc);margin:2px 0}
+.seg{display:flex;border:1px solid var(--line);border-radius:10px;padding:3px;gap:3px;margin:6px 0 4px}.seg label{flex:1;position:relative;display:flex;align-items:center;justify-content:center;min-height:40px;border-radius:7px;font-size:14px;font-weight:500;cursor:pointer}.seg input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}.seg label:has(input:checked){background:var(--acc);color:#fff}.seg label:has(input:focus-visible){outline:2px solid var(--acc);outline-offset:2px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}.chips button{font:500 13px Inter,sans-serif;min-height:36px;padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer}.chips button:hover{border-color:var(--acc)}
+.chk{display:flex;align-items:center;gap:10px;font-size:14px;min-height:36px}
+.chk input{width:18px;height:18px;accent-color:var(--acc)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.row button{flex:1;font:600 14px Inter,sans-serif;min-height:44px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer}
+.row button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.tabs{display:flex;border-bottom:1px solid var(--line);margin-top:22px}
+.tabs button{flex:1;font:600 14px Inter,sans-serif;min-height:44px;background:none;border:0;border-bottom:2px solid transparent;color:var(--mute);cursor:pointer}
+.tabs button[aria-selected=true]{color:var(--ink);border-color:var(--acc)}
+#formula{font-size:15px}
+#formula .eq{margin:12px 0;overflow-x:auto;overflow-y:hidden;padding:2px 0}
+#formula p{font-size:13px;color:var(--mute);margin:2px 0 0}
+.tbl{max-height:360px;overflow:auto;border:1px solid var(--line);border-radius:8px}.tbl table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}.tbl th{position:sticky;top:0;background:var(--panel);text-align:right;padding:6px 8px;border-bottom:1px solid var(--line);font-weight:600}.tbl td{text-align:right;padding:4px 8px;border-top:1px solid var(--line)}.tbl th:first-child,.tbl td:first-child{text-align:left}.tbl small{display:block;color:var(--mute);font-size:12px}
+#formula .note{font-size:13px;color:var(--mute);border-left:2px solid var(--acc);padding-left:10px;margin-top:16px}
+@media(max-width:900px){main{grid-template-columns:1fr;height:auto}#stage{height:min(100vw,70vh)}aside{border-left:0;border-top:1px solid var(--line)}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Math visualizer</h1>
+  <div class="menu"><button id="menubtn" aria-haspopup="true" aria-expanded="false" aria-controls="menu"><span id="menucur"></span><span aria-hidden="true">▾</span></button><div id="menu" role="menu" hidden></div></div>
+</header>
+<main>
+  <div id="stage"><canvas id="cv" aria-label="Visual"></canvas><div id="stats"></div></div>
+  <aside>
+    <h2 id="vname"></h2>
+    <p class="desc" id="vdesc"></p>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tab-p" aria-selected="true">Parameters</button>
+      <button role="tab" id="tab-f" aria-selected="false">Formula</button>
+    </div>
+    <section id="params"></section>
+    <section id="formula" hidden></section>
+  </aside>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script>
+{
+/* ---------- Visual: Twisting ellipses ---------- */
+// Largest eigenvalue of the 2x2 form that tells how far an inner ellipse reaches
+// relative to the outer one. <=1 inside, =1 touching, >1 crossing.
+function reach(A, B, a, b, th) {
+  const c = Math.cos(th), s = Math.sin(th);
+  const ux = a*c, uy = a*s, vx = -b*s, vy = b*c;
+  const iA = 1/(A*A), iB = 1/(B*B);
+  const g11 = ux*ux*iA + uy*uy*iB, g22 = vx*vx*iA + vy*vy*iB, g12 = ux*vx*iA + uy*vy*iB;
+  const m = (g11+g22)/2, d = Math.sqrt(((g11-g22)/2)**2 + g12*g12);
+  const lam = m + d;
+  // direction on inner ellipse (parameter s) where it reaches furthest = contact point
+  let ex = g12, ey = lam - g11;
+  if (Math.hypot(ex, ey) < 1e-12) { ex = lam - g22; ey = g12; }
+  if (Math.hypot(ex, ey) < 1e-12) { ex = 1; ey = 0; }
+  const n = Math.hypot(ex, ey);
+  return { lam, px: ux*ex/n + vx*ey/n, py: uy*ex/n + vy*ey/n };
+}
+// Smallest clockwise turn θ in (0, π/2] at which inner touches outer.
+function touchAngle(A, B, a, b) {
+  if (reach(A, B, a, b, 0).lam >= 1) return { th: 0, kind: 'cross' };
+  if (reach(A, B, a, b, Math.PI/2).lam < 1) return { th: 0, kind: 'free' };
+  let lo = 0, hi = Math.PI/2;
+  const N = 256;
+  for (let i = 1; i <= N; i++) { const t = hi*i/N; if (reach(A,B,a,b,t).lam >= 1) { hi = t; lo = hi - Math.PI/2/N; break; } }
+  for (let k = 0; k < 40; k++) { const m = (lo+hi)/2; if (reach(A,B,a,b,m).lam >= 1) hi = m; else lo = m; }
+  return { th: hi, kind: 'touch' };
+}
+function buildEllipses(p) {
+  const y = p.steps, out = [];
+  let phi = 0;
+  for (let n = 0; n < y; n++) {
+    const t = 1 - n/y;               // goes 1 → 0
+    const k = t;                     // aspect ratio b/a = 1 - x_n, x_n = n/y
+    const rbar = Math.pow(t, p.curve); // mean radius as a fraction of R
+    const a = 2*rbar/(1+k), b = k*a;
+    let th = 0, kind = 'start', contact = null;
+    if (n > 0) {
+      const o = out[n-1];
+      const r = touchAngle(o.a, o.b, a, b);
+      th = r.th; kind = r.kind;
+      if (kind === 'touch') {
+        const q = reach(o.a, o.b, a, b, th);
+        contact = rot(q.px, q.py, o.phi);
+      }
+    }
+    phi += th;
+    out.push({ n, t, k, rbar, a, b, th, phi, kind, contact });
+  }
+  return out;
+}
+function rot(x, y, f) { const c = Math.cos(f), s = Math.sin(f); return [x*c - y*s, x*s + y*c]; }
+
+const fmt = (v, d=3) => Number(v).toFixed(d);
+const deg = r => (r*180/Math.PI);
+
+const ellipses = {
+  id: 'ellipses',
+  name: 'Twisting ellipses',
+  desc: 'Start with the largest circle that fits. Each next ellipse is flatter and smaller, then turns (clockwise or counter-clockwise) until it touches the one outside it.',
+  params: [
+    { id: 'steps', label: 'Steps (y)', min: 3, max: 200, step: 1, value: 40, hint: 'Ellipses before the aspect ratio reaches 0' },
+    { id: 'curve', label: 'Radius curve (p)', min: 0.3, max: 3, step: 0.05, value: 1, hint: '1 = mean radius shrinks in step with the aspect ratio; above 1 shrinks faster' },
+    { id: 'width', label: 'Line width', min: 0.3, max: 4, step: 0.1, value: 1.2 },
+    { id: 'hue', label: 'Colour start', min: 0, max: 360, step: 1, value: 18 },
+    { id: 'span', label: 'Colour span', min: 0, max: 360, step: 1, value: 200 },
+  ],
+  switches: [
+    { id: 'dir', label: 'Turn direction', options: [['cw', 'Clockwise ↻'], ['ccw', 'Counter-clockwise ↺']], value: 'cw' },
+  ],
+  actions: [{ id: 'play', label: 'Build up', pri: true, run: () => play() }],
+  toggles: [
+    { id: 'contacts', label: 'Show contact points', value: false },
+    { id: 'axes', label: 'Show major axes', value: false },
+  ],
+  draw(ctx, w, h, p, reveal) {
+    const E = buildEllipses(p);
+    const R = Math.min(w, h)/2 - 16;
+    const cx = w/2, cy = h/2;
+    const shown = Math.min(E.length, reveal ?? E.length);
+    const sg = p.dir === 'ccw' ? -1 : 1; // canvas y points down, so +angle is clockwise
+    ctx.lineWidth = p.width;
+    for (let i = 0; i < shown; i++) {
+      const e = E[i];
+      const hue = (p.hue + p.span*i/Math.max(1, E.length-1)) % 360;
+      ctx.strokeStyle = `hsl(${hue} 90% 64%)`;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, e.a*R, Math.max(e.b*R, 0.01), sg*e.phi, 0, Math.PI*2);
+      ctx.stroke();
+      if (p.axes) {
+        const [dx, dy] = rot(e.a*R, 0, sg*e.phi);
+        ctx.globalAlpha = .35; ctx.beginPath(); ctx.moveTo(cx-dx, cy-dy); ctx.lineTo(cx+dx, cy+dy); ctx.stroke(); ctx.globalAlpha = 1;
+      }
+      if (p.contacts && e.contact) {
+        ctx.fillStyle = '#fff';
+        for (const m of [1, -1]) { ctx.beginPath(); ctx.arc(cx + m*e.contact[0]*R, cy + m*sg*e.contact[1]*R, 2.2, 0, 7); ctx.fill(); }
+      }
+    }
+    const free = E.filter(e => e.kind === 'free').length, cross = E.filter(e => e.kind === 'cross').length;
+    let s = `${shown} of ${E.length} ellipses · total turn ${fmt(deg(E[E.length-1].phi),1)}° ${p.dir === 'ccw' ? 'counter-clockwise' : 'clockwise'}`;
+    if (free) s += ` · ${free} never touch`;
+    if (cross) s += ` · ${cross} already cross`;
+    return { stats: s, E };
+  },
+  formula(p, E) {
+    const y = p.steps, last = E[E.length-1], ccw = p.dir === 'ccw';
+    const sgn = ccw ? '-' : '', dirTxt = ccw ? 'counter-clockwise' : 'clockwise';
+    const pw = p.curve === 1 ? '' : `^{${p.curve}}`;
+    const T = E.filter(e => e.kind === 'touch').map(e => deg(e.th));
+    const thRange = T.length ? `\\theta_n \\in [\\,${fmt(Math.min(...T),2)}^\\circ,\\ ${fmt(Math.max(...T),2)}^\\circ\\,]` : '\\text{no ellipse touches}';
+    return [
+      ['\\mathcal{V} = \\{\\,E_n : n = 0, 1, \\dots, y-1\\,\\}', `\\mathcal{V} = \\{\\,E_0, E_1, \\dots, E_{${y-1}}\\,\\}`,
+        `The whole visual: ${y} ellipses sharing one centre. E₀ is the largest circle that fits, radius R.`],
+      ['E_n(s) = R_{\\varphi_n}\\!\\begin{pmatrix} a_n\\cos s \\\\ b_n\\sin s \\end{pmatrix},\\quad s \\in [0, 2\\pi)', 'R = \\tfrac12\\min(\\text{width},\\ \\text{height})',
+        'Each ellipse is its two semi-axes a and b, turned by its angle φ.'],
+      ['k_n = \\dfrac{b_n}{a_n} = 1 - \\dfrac{n}{y}', `k_n = 1 - \\dfrac{n}{${y}}`,
+        'Aspect ratio. It drops by the same amount, 1/y, every step: 1 for the circle, near 0 for the last ellipse.'],
+      [`a_n = \\dfrac{2R\\,(1-\\frac{n}{y})^{p}}{2-\\frac{n}{y}},\\qquad b_n = k_n\\,a_n`, `a_n = \\dfrac{2R\\,(1-\\frac{n}{${y}})${pw}}{2-\\frac{n}{${y}}}`,
+        'Semi-axes. They come from the mean radius ½(a + b) = R(1 − n/y)^p, which shrinks to 0 along with the aspect ratio.'],
+      ['\\rho_n(\\theta) = \\lambda_{\\max}\\!\\left( D_n\\, R_\\theta^{\\mathsf T} M_{n-1}\\, R_\\theta\\, D_n \\right)', 'D_n = \\operatorname{diag}(a_n, b_n),\\quad M_{n-1} = \\operatorname{diag}(a_{n-1}^{-2},\\ b_{n-1}^{-2})',
+        'How far ellipse n reaches when turned by θ from its parent, measured in the parent’s own frame. ρ < 1 means fully inside, ρ = 1 means touching.'],
+      ['\\theta_n = \\min\\{\\, \\theta > 0 : \\rho_n(\\theta) = 1 \\,\\}', thRange,
+        'The turn for each step: the smallest turn at which ellipse n just touches its parent. Ellipses that never touch, or already cross, keep θ = 0.'],
+      [`\\varphi_n = ${ccw ? '-' : ''}\\sum_{i=1}^{n} \\theta_i \\quad(\\text{${dirTxt}})`, `\\varphi_{${y-1}} = ${sgn}${fmt(deg(last.phi),2)}^\\circ`,
+        'Each ellipse’s angle is the sum of all the turns before it, which builds the spiral. Shown: the total turn of the innermost ellipse.'],
+    ];
+  },
+  table(p, E) {
+    const ccw = p.dir === 'ccw', tag = { free: 'never touches', cross: 'already crosses', start: 'circle' };
+    return `<h3>All ${E.length} ellipses</h3><div class="tbl"><table><thead><tr><th>n</th><th>k</th><th>a / R</th><th>b / R</th><th>θ</th><th>φ</th></tr></thead><tbody>`
+      + E.map(e => `<tr><td>${e.n}</td><td>${fmt(e.k)}</td><td>${fmt(e.a)}</td><td>${fmt(e.b)}</td><td>${fmt(deg(e.th),2)}°</td><td>${ccw && e.phi ? '−' : ''}${fmt(deg(e.phi),1)}°${tag[e.kind] && e.kind !== 'touch' ? `<small>${tag[e.kind]}</small>` : ''}</td></tr>`).join('')
+      + `</tbody></table></div>`;
+  },
+  footnote: 'The largest reach ρ is the largest eigenvalue of a 2×2 matrix, so it is computed exactly. θ is then found by a sweep followed by bisection.'
+};
+
+
+/* ---------- Visual: Turing stripes (Gray–Scott reaction–diffusion, WebGL2) ---------- */
+const GL_VS = `#version 300 es
+in vec2 p; out vec2 uv;
+void main(){ uv = p*.5 + .5; gl_Position = vec4(p, 0., 1.); }`;
+// One explicit Euler step of the Gray–Scott equations.
+// mode 0: wrapping grid, plain diffusion. mode 1/2: closed edges, and diffusion is reduced
+// across the stripe direction: along rays for rings (1), around circles for spokes (2).
+// Reducing diffusion (rather than adding it) keeps the explicit step stable.
+const GL_SIM = `#version 300 es
+precision highp float;
+uniform sampler2D s; uniform ivec2 n; uniform float F, K, A; uniform int mode;
+out vec4 o;
+vec2 at(ivec2 c){ return texelFetch(s, mode == 0 ? (c + n) % n : clamp(c, ivec2(0), n - 1), 0).rg; }
+vec2 bil(vec2 q){
+  vec2 g = floor(q), f = q - g; ivec2 i = ivec2(g);
+  return mix(mix(at(i), at(i+ivec2(1,0)), f.x), mix(at(i+ivec2(0,1)), at(i+ivec2(1,1)), f.x), f.y);
+}
+void main(){
+  ivec2 c = ivec2(gl_FragCoord.xy);
+  vec2 m = at(c);
+  vec2 L = -m
+    + .2  * (at(c+ivec2(1,0)) + at(c-ivec2(1,0)) + at(c+ivec2(0,1)) + at(c-ivec2(0,1)))
+    + .05 * (at(c+ivec2(1,1)) + at(c-ivec2(1,1)) + at(c+ivec2(1,-1)) + at(c+ivec2(-1,1)));
+  if (mode != 0) {
+    vec2 d = vec2(c) + .5 - vec2(n)*.5; float r = length(d);
+    vec2 e = r > .5 ? d/r : vec2(1., 0.);
+    if (mode == 2) e = vec2(-e.y, e.x);
+    // second difference sampled exactly along e (bilinear between cells), so every angle is treated alike
+    L -= A*(bil(vec2(c) + e) + bil(vec2(c) - e) - 2.*m);
+  }
+  float u = m.r, v = m.g, r = u*v*v;
+  u += 1.0*L.r - r + F*(1. - u);
+  v += 0.5*L.g + r - (F + K)*v;
+  o = vec4(clamp(u, 0., 1.), clamp(v, 0., 1.), 0., 1.);
+}`;
+// Smoothly upscale u (manual bilinear) and draw ink where food u is used up (below tau).
+// u dips smoothly towards the centre of each line, so tau sets line thickness.
+const GL_SHOW = `#version 300 es
+precision highp float;
+in vec2 uv; uniform sampler2D s; uniform ivec2 n; uniform float tau, w; uniform vec3 c0, c1;
+out vec4 o;
+float U(ivec2 c){ return texelFetch(s, clamp(c, ivec2(0), n - 1), 0).r; }
+void main(){
+  vec2 g = uv*vec2(n) - .5; ivec2 i = ivec2(floor(g)); vec2 f = fract(g);
+  float u = mix(mix(U(i), U(i+ivec2(1,0)), f.x), mix(U(i+ivec2(0,1)), U(i+ivec2(1,1)), f.x), f.y);
+  float ink = 1. - smoothstep(tau - w, tau + w, u);
+  o = vec4(mix(c0, c1, ink), 1.);
+}`;
+
+const stripes = {
+  id: 'stripes',
+  name: 'Turing stripes',
+  kind: 'gl',
+  desc: 'Two chemicals spread and react on a grid. Food u is fed in everywhere, and pattern v grows by eating it. Because food spreads faster than pattern, they settle into thin black lines that keep growing, splitting and ending in dots.',
+  params: [
+    { id: 'feed', label: 'Feed rate (F)', min: 0.030, max: 0.064, step: 0.0005, value: 0.037, hint: 'How fast food u is topped up. Lower gives thinner black lines that end in dots; higher gives an even maze.' },
+    { id: 'kill', label: 'Kill rate (k)', min: 0.0595, max: 0.0650, step: 0.0001, value: 0.0612, hint: 'How fast pattern v is removed. Higher gives thinner, more broken lines; too high and they shrink to dots.' },
+    { id: 'scale', label: 'Pattern size', min: 1, max: 6, step: 0.5, value: 2, hint: 'Screen pixels per grid cell. Changing it starts a new pattern.' },
+    { id: 'thick', label: 'Line thickness', min: 0, max: 1, step: 0.01, value: 0.15, hint: 'Where food u is cut into black and white. Low values leave hairlines along each line’s centre, with dots at the tips.' },
+    { id: 'aniso', label: 'Radial strength', min: 0, max: 1, step: 0.01, value: 1, hint: 'Only for Rings and Spokes: how strongly stripes line up around the centre.' },
+    { id: 'sharp', label: 'Edge sharpness', min: 0, max: 1, step: 0.01, value: 0.85 },
+    { id: 'speed', label: 'Speed', min: 1, max: 40, step: 1, value: 16, hint: 'Simulation steps per frame' },
+  ],
+  switches: [
+    { id: 'layout', label: 'Layout', options: [['free', 'Free'], ['rings', 'Rings ◎'], ['spokes', 'Spokes ✳']], value: 'free' },
+  ],
+  colors: [{ id: 'ink', label: 'Line colour', value: '#121212' }, { id: 'paper', label: 'Background colour', value: '#f5f5f5' }],
+  presets: [
+    ['Thin lines, dot ends', { feed: 0.037, kill: 0.0612 }],
+    ['Thin lines', { feed: 0.04, kill: 0.0625 }],
+    ['Even maze', { feed: 0.055, kill: 0.062 }],
+    ['Broken worms', { feed: 0.06, kill: 0.0635 }],
+  ],
+  actions: [
+    { id: 'pause', label: 'Pause', pri: true, run(b) { stripes.paused = !stripes.paused; b.textContent = stripes.paused ? 'Play' : 'Pause'; } },
+    { id: 'reseed', label: 'New pattern', run() { stripes.seed(); } },
+  ],
+  paused: false, steps: 0, gl: null,
+  tau: p => 0.345 + 0.255*p.thick,
+  A: p => p.layout === 'free' ? 0 : 0.22*p.aniso, // must stay below 0.3, the plain diffusion it subtracts from
+  start(canvas, p, api) {
+    const setStats = api.setStats;
+    this.canvas = canvas; this.p = p; this.setStats = setStats; this.paused = false;
+    if (!this.gl) {
+      const gl = canvas.getContext('webgl2', { antialias: false, preserveDrawingBuffer: false });
+      if (!gl || !gl.getExtension('EXT_color_buffer_float')) { setStats('This visual needs WebGL2 with float textures, which this browser does not offer.'); return; }
+      this.gl = gl;
+      const prog = fs => {
+        const pr = gl.createProgram();
+        for (const [t, src] of [[gl.VERTEX_SHADER, GL_VS], [gl.FRAGMENT_SHADER, fs]]) {
+          const sh = gl.createShader(t); gl.shaderSource(sh, src); gl.compileShader(sh);
+          if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
+          gl.attachShader(pr, sh);
+        }
+        gl.bindAttribLocation(pr, 0, 'p'); gl.linkProgram(pr);
+        const U = {}; for (const k of ['s', 'n', 'F', 'K', 'A', 'mode', 'tau', 'w', 'c0', 'c1']) U[k] = gl.getUniformLocation(pr, k);
+        return { pr, U };
+      };
+      this.sim = prog(GL_SIM); this.show = prog(GL_SHOW);
+      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    }
+    this.resize(true);
+    const loop = () => { this.frame(); this.raf = requestAnimationFrame(loop); };
+    this.raf = requestAnimationFrame(loop);
+  },
+  stop() { cancelAnimationFrame(this.raf); },
+  update(p) {
+    const rescale = this.p && (p.scale !== this.p.scale || p.layout !== this.p.layout);
+    this.p = p;
+    if (rescale) this.resize(true);
+  },
+  resize(force) {
+    const gl = this.gl; if (!gl) return;
+    const r = this.canvas.getBoundingClientRect(), d = Math.min(devicePixelRatio || 1, 2);
+    this.canvas.width = Math.max(1, Math.round(r.width*d)); this.canvas.height = Math.max(1, Math.round(r.height*d));
+    const W = Math.min(1024, Math.max(16, Math.round(r.width/this.p.scale))), H = Math.min(1024, Math.max(16, Math.round(r.height/this.p.scale)));
+    if (force || W !== this.W || H !== this.H) { this.W = W; this.H = H; this.alloc(); this.seed(); }
+  },
+  alloc() {
+    const gl = this.gl;
+    (this.tex || []).forEach(t => gl.deleteTexture(t)); (this.fb || []).forEach(f => gl.deleteFramebuffer(f));
+    this.tex = []; this.fb = [];
+    for (let i = 0; i < 2; i++) {
+      const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, this.W, this.H, 0, gl.RGBA, gl.FLOAT, null);
+      for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
+      const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+      this.tex.push(t); this.fb.push(f);
+    }
+    this.cur = 0;
+  },
+  // u = 1, v = 0 everywhere, plus scattered small squares where v = 0.5 to start the reaction.
+  seed() {
+    const gl = this.gl; if (!gl) return;
+    const { W, H } = this, a = new Float32Array(W*H*4);
+    for (let i = 0; i < W*H; i++) { a[i*4] = 1; a[i*4 + 3] = 1; }
+    // Rings: seed concentric circles of v about 10 cells apart (near the natural stripe spacing).
+    if (this.p.layout === 'rings') {
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const r = Math.hypot(x - W/2, y - H/2), ph = r/10 % 1;
+        if (ph < 0.2) { const k = (y*W + x)*4; a[k] = 0.5; a[k + 1] = 0.25 + Math.random()*0.1; }
+      }
+    }
+    // Free: scattered seeds. Radial: one seed at the centre, so the pattern grows outward in order.
+    const radial = this.p.layout !== 'free';
+    const n = radial ? 1 : Math.max(8, Math.round(W*H/350));
+    for (let j = 0; j < n; j++) {
+      const cx = radial ? W/2 | 0 : Math.random()*W | 0, cy = radial ? H/2 | 0 : Math.random()*H | 0;
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+        const k = (((cy + dy + H) % H)*W + (cx + dx + W) % W)*4;
+        a[k] = 0.5; a[k + 1] = 0.25 + Math.random()*0.25;
+      }
+    }
+    gl.bindTexture(gl.TEXTURE_2D, this.tex[this.cur]);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, W, H, 0, gl.RGBA, gl.FLOAT, a);
+    this.steps = 0;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { this.run(6000); this.paused = true; const b = document.getElementById('act-pause'); if (b) b.textContent = 'Play'; }
+  },
+  // The pattern can die out after a big jump in F or k: then v is near 0 everywhere. Sample a band of rows to check.
+  dead() {
+    const gl = this.gl, rows = Math.min(8, this.H), buf = new Float32Array(this.W*rows*4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fb[this.cur]);
+    gl.readPixels(0, (this.f/30 | 0)*rows % Math.max(1, this.H - rows), this.W, rows, gl.RGBA, gl.FLOAT, buf);
+    for (let i = 1; i < buf.length; i += 4) if (buf[i] > 0.05) return false;
+    // one band empty: confirm with the whole field before reseeding
+    const all = new Float32Array(this.W*this.H*4);
+    gl.readPixels(0, 0, this.W, this.H, gl.RGBA, gl.FLOAT, all);
+    for (let i = 1; i < all.length; i += 4) if (all[i] > 0.05) return false;
+    return true;
+  },
+  run(k) {
+    const gl = this.gl, { pr, U } = this.sim;
+    gl.useProgram(pr); gl.viewport(0, 0, this.W, this.H);
+    gl.uniform2i(U.n, this.W, this.H); gl.uniform1f(U.F, this.p.feed); gl.uniform1f(U.K, this.p.kill); gl.uniform1i(U.s, 0);
+    gl.uniform1i(U.mode, { free: 0, rings: 1, spokes: 2 }[this.p.layout]); gl.uniform1f(U.A, stripes.A(this.p));
+    gl.activeTexture(gl.TEXTURE0);
+    for (let i = 0; i < k; i++) {
+      gl.bindTexture(gl.TEXTURE_2D, this.tex[this.cur]);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.fb[1 - this.cur]);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      this.cur = 1 - this.cur;
+    }
+    this.steps += k;
+  },
+  frame() {
+    const gl = this.gl; if (!gl) return;
+    if (!this.paused) this.run(this.p.speed);
+    const { pr, U } = this.show;
+    gl.useProgram(pr); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    gl.bindTexture(gl.TEXTURE_2D, this.tex[this.cur]);
+    gl.uniform2i(U.n, this.W, this.H); gl.uniform1i(U.s, 0);
+    gl.uniform1f(U.tau, stripes.tau(this.p)); gl.uniform3f(U.c0, ...hex3(this.p.paper)); gl.uniform3f(U.c1, ...hex3(this.p.ink)); gl.uniform1f(U.w, 0.002 + 0.1*(1 - this.p.sharp)**2);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    if ((this.f = (this.f | 0) + 1) % 10 === 0) this.setStats(`Step ${this.steps.toLocaleString()} · grid ${this.W}×${this.H}${this.paused ? ' · paused' : ''}${this.revived ? ' · pattern died out, so it was reseeded' : ''}`);
+    if (!this.paused && this.f % 30 === 0 && this.steps > 3000 && this.dead()) { this.seed(); this.revived = true; setTimeout(() => this.revived = false, 4000); }
+  },
+  formula(p) {
+    const w = 0.002 + 0.1*(1 - p.sharp)**2, rad = p.layout !== 'free';
+    const radial = rad ? [[
+      '\\nabla^2 f \\;\\to\\; \\nabla^2 f - A\\,(\\mathbf{e}\\cdot\\nabla)^2 f,\\quad (\\mathbf{e}\\cdot\\nabla)^2 f \\approx f(\\mathbf{x}+\\mathbf{e}) - 2f(\\mathbf{x}) + f(\\mathbf{x}-\\mathbf{e})',
+      p.layout === 'rings' ? `\\mathbf{e} = \\hat{\\mathbf r}\\ \\text{(out from the centre)},\\quad A = ${fmt(stripes.A(p), 3)}` : `\\mathbf{e} = \\hat{\\boldsymbol\\theta}\\ \\text{(around the centre)},\\quad A = ${fmt(stripes.A(p), 3)}`,
+      p.layout === 'rings' ? 'Radial layout: both chemicals spread more slowly outward from the centre than around it. Stripes stretch along the faster direction, so they wrap into concentric rings.' : 'Radial layout: both chemicals spread more slowly around the centre than outward from it. Stripes stretch along the faster direction, so they point outward like spokes.'
+    ]] : [];
+    return [
+      ['\\frac{\\partial u}{\\partial t} = D_u\\,\\nabla^2 u \\;-\\; u v^2 \\;+\\; F\\,(1 - u)', `D_u = 1,\\quad F = ${p.feed}`,
+        'Food u spreads out (∇²u), is eaten by the reaction (uv²) and is topped up towards 1 at the feed rate F.'],
+      ['\\frac{\\partial v}{\\partial t} = D_v\\,\\nabla^2 v \\;+\\; u v^2 \\;-\\; (F + k)\\,v', `D_v = 0.5,\\quad F + k = ${fmt(p.feed + p.kill, 4)}`,
+        'Pattern v spreads more slowly, grows where it meets food (uv²) and decays at rate F + k.'],
+      ['D_u > D_v \\;\\Rightarrow\\; \\text{Turing instability}', `D_u / D_v = 2`,
+        'Food spreads faster than pattern. A bump of v grows locally but starves its surroundings, so bumps settle a fixed distance apart, which gives the stripe spacing.'],
+      ['\\nabla^2 f \\approx \\begin{bmatrix} 0.05 & 0.2 & 0.05 \\\\ 0.2 & -1 & 0.2 \\\\ 0.05 & 0.2 & 0.05 \\end{bmatrix} * f', `\\text{grid } ${this.W || '–'} \\times ${this.H || '–'},\\quad 1 \\text{ cell} = ${p.scale}\\text{ px}`,
+        rad ? 'On the grid, the Laplacian is a weighted sum of the 8 neighbours minus the centre. In radial layouts the edges are closed so the centre stays fixed.' : 'On the grid, the Laplacian is a weighted sum of the 8 neighbours minus the centre. The grid wraps at its edges.'],
+      ...radial,
+      ['f_{t+1} = f_t + \\Delta t \\cdot \\frac{\\partial f}{\\partial t}', `\\Delta t = 1,\\quad ${p.speed}\\ \\text{steps per frame}`,
+        'Each step applies both equations to every cell at once, on the GPU.'],
+      ['u_0 = 1,\\quad v_0 = 0 \\ \\text{except small random seeds}', '\\text{seeds: } u = 0.5,\\ v \\in [0.25,\\ 0.5]',
+        rad ? (p.layout === 'rings' ? 'Rings start from concentric circles of v about 10 cells apart, plus a seed at the centre. The equations then settle them to their own spacing and thin them, breaking some into arcs and dots.' : 'Spokes start from one 5×5 seed at the centre, so the stripes are laid down in order as the pattern spreads outward.') : 'The pattern starts from scattered 5×5 seeds and grows outward until the stripes fill the screen.'],
+      ['\\text{ink} = 1 - \\operatorname{smoothstep}(\\tau - w,\\ \\tau + w,\\ u)', `\\tau = ${fmt(stripes.tau(p), 3)},\\quad w = ${fmt(w, 4)}`,
+        'Drawing: black where food u has been used up below τ. u dips smoothly towards the centre of each line and lowest of all at the tips, so a low τ leaves hairlines with dots at their ends. Smaller w gives crisper edges.'],
+    ];
+  },
+  footnote: 'F and k set how much of the surface each chemical wins. Near the even maze, black and white are equal; moving towards lower F or higher k thins the black lines until their ends round off into dots. Change them while it runs and the pattern reshapes in place. At the far corners of the sliders it can turn into dots or holes.'
+};
+
+
+/* ---------- Visuals: Mandelbrot and Julia sets (one WebGL2 shader) ---------- */
+const FR_FS = `#version 300 es
+precision highp float;
+uniform vec2 res, ctr, jc; uniform float scale, cyc, off; uniform int iters, julia, pw; uniform vec3 inC;
+out vec4 o;
+vec2 cmul(vec2 a, vec2 b){ return vec2(a.x*b.x - a.y*b.y, a.x*b.y + a.y*b.x); }
+void main(){
+  vec2 p = ctr + (gl_FragCoord.xy - res*.5)*scale;   // this pixel as a complex number
+  vec2 z = julia == 1 ? p : vec2(0.), c = julia == 1 ? jc : p;
+  float n = 0., m2 = dot(z, z);
+  for (int i = 0; i < 4000; i++) {
+    if (i >= iters || m2 > 256.) break;
+    vec2 w = z; for (int k = 1; k < 8; k++) { if (k >= pw) break; w = cmul(w, z); }  // z^d
+    z = w + c; m2 = dot(z, z); n += 1.;
+  }
+  if (m2 <= 256.) { o = vec4(inC, 1.); return; }
+  float nu = n + 1. - log(log(m2)*.5/log(2.))/log(float(pw));   // smooth escape count
+  vec3 col = .5 + .5*cos(6.2831853*(nu*cyc*.02 + off + vec3(0., .1, .2)));
+  // points that escape at once fade into a dark ground, so the set's edge glows
+  col = mix(vec3(.02, .03, .07), col, smoothstep(1., 14., nu));
+  o = vec4(col, 1.);
+}`;
+const GL_QUAD = gl => {
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+};
+const GL_PROG = (gl, fs, names) => {
+  const pr = gl.createProgram();
+  for (const [t, src] of [[gl.VERTEX_SHADER, GL_VS], [gl.FRAGMENT_SHADER, fs]]) {
+    const sh = gl.createShader(t); gl.shaderSource(sh, src); gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
+    gl.attachShader(pr, sh);
+  }
+  gl.bindAttribLocation(pr, 0, 'p'); gl.linkProgram(pr);
+  const U = {}; for (const k of names) U[k] = gl.getUniformLocation(pr, k);
+  return { pr, U };
+};
+const hex3 = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)/255);
+const cfmt = (a, b, d = 4) => `${fmt(a, d)} ${b < 0 ? '-' : '+'} ${fmt(Math.abs(b), d)}i`;
+// Does c stay bounded under z → z^d + c from z = 0? (decides if the Julia set is connected)
+function inMandel(cr, ci, d, N = 1000) {
+  let x = 0, y = 0;
+  for (let i = 0; i < N; i++) {
+    let wx = x, wy = y;
+    for (let k = 1; k < d; k++) [wx, wy] = [wx*x - wy*y, wx*y + wy*x];
+    x = wx + cr; y = wy + ci;
+    if (x*x + y*y > 4) return false;
+  }
+  return true;
+}
+
+function fractal(julia) {
+  const v = {
+    id: julia ? 'julia' : 'mandelbrot',
+    name: julia ? 'Julia set' : 'Mandelbrot set',
+    blurb: julia ? 'One fixed c, every starting point z₀' : 'z → z² + c, every c on the plane',
+    kind: 'gl',
+    desc: julia
+      ? 'Pick one complex number c and colour each point z₀ by how fast z → z² + c runs away from it. Black points never escape. Change c and the whole set reshapes.'
+      : 'Colour each point c of the complex plane by how fast z → z² + c, starting from z = 0, runs away to infinity. Black points never escape: that is the Mandelbrot set.',
+    params: [
+      ...(julia ? [
+        { id: 'cre', label: 'c, real part', min: -1.5, max: 1.5, step: 0.0005, value: -0.8 },
+        { id: 'cim', label: 'c, imaginary part', min: -1.5, max: 1.5, step: 0.0005, value: 0.156, hint: 'Inside the Mandelbrot set, the Julia set is one connected piece. Outside, it shatters into dust.' },
+      ] : []),
+      { id: 'iters', label: 'Max iterations (N)', min: 20, max: 2000, step: 10, value: julia ? 300 : 400, hint: 'More iterations resolve finer detail at the edge; zoom in and raise this.' },
+      { id: 'power', label: 'Power (d)', min: 2, max: 8, step: 1, value: 2, hint: 'z → z^d + c. 2 is the classic set; d gives (d − 1)-fold symmetry.' },
+      { id: 'zoom', label: 'Zoom (powers of 10)', min: 0, max: 4.5, step: 0.01, value: 0, hint: 'Or scroll or pinch on the picture. Drag to pan, double-click to zoom in.' },
+      { id: 'cx', label: 'Centre, real part', min: -2.5, max: 2.5, step: 'any', value: julia ? 0 : -0.6 },
+      { id: 'cy', label: 'Centre, imaginary part', min: -2, max: 2, step: 'any', value: 0 },
+      { id: 'cyc', label: 'Colour cycles', min: 0.2, max: 10, step: 0.1, value: julia ? 3 : 2 },
+      { id: 'off', label: 'Colour shift', min: 0, max: 1, step: 0.01, value: julia ? 0.55 : 0.5 },
+    ],
+    presets: julia ? [
+      ['Galaxy', { cre: -0.8, cim: 0.156, cx: 0, cy: 0, zoom: 0 }],
+      ['Douady rabbit', { cre: -0.123, cim: 0.745, cx: 0, cy: 0, zoom: 0 }],
+      ['Dendrite', { cre: 0, cim: 1, cx: 0, cy: 0, zoom: 0 }],
+      ['San Marco', { cre: -0.75, cim: 0, cx: 0, cy: 0, zoom: 0 }],
+      ['Siegel disk', { cre: -0.391, cim: -0.587, cx: 0, cy: 0, zoom: 0 }],
+      ['Dust (outside M)', { cre: 0.3, cim: 0.5, cx: 0, cy: 0, zoom: 0 }],
+    ] : [
+      ['Whole set', { cx: -0.6, cy: 0, zoom: 0 }],
+      ['Seahorse valley', { cx: -0.7453, cy: 0.1127, zoom: 2.2 }],
+      ['Elephant valley', { cx: 0.2850, cy: 0.0110, zoom: 2.0 }],
+      ['Mini copy', { cx: -1.7549, cy: 0, zoom: 1.8 }],
+      ['Spiral', { cx: -0.7436, cy: 0.13182, zoom: 3.4 }],
+    ],
+    toggles: julia ? [{ id: 'orbit', label: 'Orbit c around a circle (|c| = 0.7885)', value: false }] : [],
+    colors: [{ id: 'inside', label: 'Inside colour', value: '#000000' }],
+    start(canvas, p, api) {
+      this.canvas = canvas; this.p = p; this.api = api; this.dirty = true;
+      if (!this.gl) {
+        const gl = canvas.getContext('webgl2');
+        if (!gl) { api.setStats('This visual needs WebGL2, which this browser does not offer.'); return; }
+        this.gl = gl; GL_QUAD(gl);
+        this.prog = GL_PROG(gl, FR_FS, ['res', 'ctr', 'jc', 'scale', 'cyc', 'off', 'iters', 'julia', 'pw', 'inC']);
+        this.bindPointer();
+      }
+      this.resize();
+      let t = 0;
+      const loop = () => {
+        if (this.p.orbit) {   // c = 0.7885·e^{it}: the classic path through connected and dust-like Julia sets
+          t = Math.atan2(this.p.cim, this.p.cre) + 0.004;
+          this.api.setParams({ cre: 0.7885*Math.cos(t), cim: 0.7885*Math.sin(t) });
+        }
+        if (this.dirty) this.render();
+        this.raf = requestAnimationFrame(loop);
+      };
+      this.raf = requestAnimationFrame(loop);
+    },
+    stop() { cancelAnimationFrame(this.raf); },
+    update(p) { this.p = p; this.dirty = true; },
+    resize() {
+      const r = this.canvas.getBoundingClientRect(), d = Math.min(devicePixelRatio || 1, 2);
+      this.canvas.width = Math.max(1, Math.round(r.width*d)); this.canvas.height = Math.max(1, Math.round(r.height*d));
+      this.dirty = true;
+    },
+    scale() { return 3/(10**this.p.zoom*this.canvas.height); },   // complex units per device pixel
+    render() {
+      const gl = this.gl, { pr, U } = this.prog, p = this.p;
+      gl.useProgram(pr); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+      gl.uniform2f(U.res, this.canvas.width, this.canvas.height);
+      gl.uniform2f(U.ctr, p.cx, p.cy); gl.uniform2f(U.jc, p.cre ?? 0, p.cim ?? 0);
+      gl.uniform1f(U.scale, this.scale()); gl.uniform1f(U.cyc, p.cyc); gl.uniform1f(U.off, p.off);
+      gl.uniform1i(U.iters, p.iters); gl.uniform1i(U.julia, julia ? 1 : 0); gl.uniform1i(U.pw, p.power);
+      gl.uniform3f(U.inC, ...hex3(p.inside));
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      this.dirty = false;
+      this.api.setStats(`View ${fmt(3/10**p.zoom*this.canvas.width/this.canvas.height, 6)} × ${fmt(3/10**p.zoom, 6)} · centre ${cfmt(p.cx, p.cy, 6)}`);
+    },
+    // Drag to pan, wheel or pinch to zoom about the pointer, double-click to zoom in.
+    bindPointer() {
+      const cv = this.canvas, pts = new Map();
+      const toC = (x, y) => { const r = cv.getBoundingClientRect(), d = cv.width/r.width, s = this.scale();
+        return [this.p.cx + ((x - r.left)*d - cv.width/2)*s, this.p.cy - ((y - r.top)*d - cv.height/2)*s]; };
+      const zoomAt = (x, y, dz) => {
+        const [ax, ay] = toC(x, y), z = Math.min(4.5, Math.max(0, this.p.zoom + dz)), f = 10**(this.p.zoom - z);
+        this.api.setParams({ zoom: z, cx: ax + (this.p.cx - ax)*f, cy: ay + (this.p.cy - ay)*f });
+      };
+      cv.style.touchAction = 'none'; cv.style.cursor = 'grab';
+      cv.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.clientX, e.clientY, -e.deltaY*0.0015); }, { passive: false });
+      cv.addEventListener('dblclick', e => zoomAt(e.clientX, e.clientY, 0.5));
+      cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); cv.style.cursor = 'grabbing'; });
+      const end = e => { pts.delete(e.pointerId); cv.style.cursor = 'grab'; };
+      cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+      cv.addEventListener('pointermove', e => {
+        if (!pts.has(e.pointerId)) return;
+        const prev = pts.get(e.pointerId);
+        if (pts.size === 1) {
+          const r = cv.getBoundingClientRect(), s = this.scale()*cv.width/r.width;
+          this.api.setParams({ cx: this.p.cx - (e.clientX - prev[0])*s, cy: this.p.cy + (e.clientY - prev[1])*s });
+        } else if (pts.size === 2) {
+          const other = [...pts].find(([id]) => id !== e.pointerId)[1];
+          const d0 = Math.hypot(prev[0] - other[0], prev[1] - other[1]), d1 = Math.hypot(e.clientX - other[0], e.clientY - other[1]);
+          if (d0 > 0) zoomAt((e.clientX + other[0])/2, (e.clientY + other[1])/2, Math.log10(d1/d0));
+        }
+        pts.set(e.pointerId, [e.clientX, e.clientY]);
+      });
+    },
+    formula(p) {
+      const d = p.power, h = 3/10**p.zoom;
+      const conn = julia ? inMandel(p.cre, p.cim, d) : null;
+      return [
+        julia
+          ? ['z_{n+1} = z_n^{\\,d} + c,\\qquad z_0 = \\text{the pixel},\\ c \\text{ fixed}', `d = ${d},\\quad c = ${cfmt(p.cre, p.cim)}`,
+              'The same rule as the Mandelbrot set, but c stays fixed and the starting point z₀ changes from pixel to pixel.']
+          : ['z_{n+1} = z_n^{\\,d} + c,\\qquad z_0 = 0,\\ c = \\text{the pixel}', `d = ${d}`,
+              'Every pixel is a complex number c = x + iy. Start from z = 0 and apply the rule again and again.'],
+        julia
+          ? ['K_c = \\{\\, z_0 \\in \\mathbb{C} : |z_n| \\text{ stays bounded} \\,\\},\\qquad J_c = \\partial K_c', conn ? `c \\in M \\;\\Rightarrow\\; J_c \\text{ is connected}` : `c \\notin M \\;\\Rightarrow\\; J_c \\text{ is dust (a Cantor set)}`,
+              'Black points never escape. Whether c lies inside the Mandelbrot set M decides whether the Julia set is one piece or scattered dust.']
+          : ['M = \\{\\, c \\in \\mathbb{C} : |z_n| \\text{ stays bounded} \\,\\}', '|z_n| > 2 \\;\\Rightarrow\\; \\text{escapes to } \\infty',
+              'Black points never escape: they form the Mandelbrot set. Once |z| passes 2 the orbit is sure to run away.'],
+        ['n_{\\text{esc}} = \\min\\{\\, n \\le N : |z_n| > R \\,\\}', `N = ${p.iters},\\quad R = 16`,
+          'How many steps a point takes to escape. Points still inside after N steps are drawn in the inside colour.'],
+        ['\\nu = n_{\\text{esc}} + 1 - \\log_{d}\\!\\left(\\log_2 |z_{n_{\\text{esc}}}|\\right)', `d = ${d}`,
+          'A smooth, fractional escape count, so the colours blend instead of forming bands.'],
+        ['\\text{RGB} = \\tfrac12 + \\tfrac12\\cos\\!\\big(2\\pi\\,(0.02\\,k\\,\\nu + s + (0,\\ 0.1,\\ 0.2))\\big)', `k = ${p.cyc},\\quad s = ${p.off}`,
+          'Colour: three slightly offset cosine waves for red, green and blue. k sets how many colour cycles, s shifts them. Points that escape in the first few steps fade to a dark ground.'],
+        ['\\text{view: } \\text{centre} \\pm \\tfrac12 \\cdot \\dfrac{3}{10^{\\text{zoom}}}', `\\text{centre} = ${cfmt(p.cx, p.cy, 6)},\\quad \\text{height} = ${h.toPrecision(3)}`,
+          'The visible window of the complex plane.'],
+      ];
+    },
+    footnote: 'The GPU works in 32-bit floats, so detail turns blocky past about 10^4.5 zoom; that is the slider’s limit.'
+  };
+  return v;
+}
+const mandelbrot = fractal(false), julia = fractal(true);
+
+/* ---------- Visual: Golden angle (phyllotaxis, Vogel's model) ---------- */
+const PHI = (1 + Math.sqrt(5))/2, GOLD = 360*(1 - 1/PHI);
+// Best simple fraction p/q (q ≤ 100) for x, to show which spoke count an angle near a fraction gives
+function nearFrac(x) { let best = [0, 1, 1]; for (let q = 1; q <= 100; q++) { const pp = Math.round(x*q), e = Math.abs(x - pp/q); if (e < best[2] - 1e-12) best = [pp, q, e]; } return best; }
+const golden = {
+  id: 'golden',
+  name: 'Golden angle',
+  blurb: 'Seeds, petals or leaves placed 137.5° apart',
+  desc: 'Each new seed is turned 137.5° (the golden angle) from the last and placed a little further out. This is how sunflowers, daisies and pine cones pack their seeds, and spirals in Fibonacci numbers appear.',
+  params: [
+    { id: 'count', label: 'Count (N)', min: 10, max: 3000, step: 1, value: 900 },
+    { id: 'angle', label: 'Turn angle (α)', min: 130, max: 145, step: 0.01, value: 137.51, hint: 'Nudge it off 137.51° and the seeds fall into straight spokes with gaps.' },
+    { id: 'size', label: 'Element size', min: 0.2, max: 2, step: 0.01, value: 0.9 },
+    { id: 'grow', label: 'Size growth', min: 0, max: 1, step: 0.01, value: 0.5, hint: 'How much bigger the outer elements are than the inner ones' },
+  ],
+  presets: [
+    ['Sunflower', { angle: 137.51, count: 1400, size: 0.9, grow: 0.3 }],
+    ['Daisy petals', { angle: 137.51, count: 220, size: 1.6, grow: 1 }],
+    ['Off by 0.5°', { angle: 137.01 }],
+    ['Exactly 135° (3/8)', { angle: 135 }],
+  ],
+  switches: [
+    { id: 'shape', label: 'Shape', options: [['seeds', 'Seeds'], ['petals', 'Petals'], ['leaves', 'Leaves']], value: 'seeds' },
+    { id: 'spirals', label: 'Highlight spirals', options: [['0', 'Off'], ['13', '13'], ['21', '21'], ['34', '34'], ['55', '55']], value: '0' },
+  ],
+  colors: [{ id: 'c1', label: 'Centre colour', value: '#ffb000' }, { id: 'c2', label: 'Edge colour', value: '#e8401c' }],
+  actions: [{ id: 'play', label: 'Grow', pri: true, run: () => play() }],
+  total: p => p.count,
+  draw(ctx, w, h, p, reveal) {
+    const N = p.count, shown = Math.min(N, reveal ?? N);
+    const R = Math.min(w, h)/2 - 12, c = R/Math.sqrt(N + 1), cx = w/2, cy = h/2;
+    const a = p.angle*Math.PI/180, k = +p.spirals;
+    const A = hex3(p.c1), B = hex3(p.c2);
+    const col = (t, dim) => `rgb(${[0, 1, 2].map(i => Math.round(255*(A[i] + (B[i] - A[i])*t)*(dim ? 0.35 : 1))).join(',')})`;
+    for (let n = 0; n < shown; n++) {
+      const r = c*Math.sqrt(n + 0.5), th = n*a, x = cx + r*Math.cos(th), y = cy + r*Math.sin(th), t = Math.sqrt((n + 0.5)/N);
+      const s = c*p.size*0.5*(1 - p.grow + p.grow*1.6*t);
+      ctx.fillStyle = k ? col((n % k)/(k - 1), (n % k) % 2) : col(t);
+      ctx.save(); ctx.translate(x, y); ctx.rotate(th);
+      ctx.beginPath();
+      if (p.shape === 'seeds') ctx.arc(0, 0, s, 0, 7);
+      else if (p.shape === 'petals') ctx.ellipse(0, 0, s*2, s*0.75, 0, 0, 7);
+      else { ctx.moveTo(-s*1.8, 0); ctx.quadraticCurveTo(0, -s*1.3, s*2, 0); ctx.quadraticCurveTo(0, s*1.3, -s*1.8, 0); }
+      ctx.fill(); ctx.restore();
+    }
+    return { stats: `${shown} of ${N} elements · α = ${p.angle}° (golden angle ${fmt(GOLD, 4)}°)` };
+  },
+  formula(p) {
+    const k = +p.spirals, [fp, fq] = nearFrac(p.angle/360), diff = p.angle - GOLD;
+    return [
+      ['\\theta_n = n\\,\\alpha', `\\alpha = ${p.angle}^\\circ`, 'Each new element is turned by the same angle α from the one before.'],
+      ['r_n = c\\,\\sqrt{n}', `c = R / \\sqrt{N + 1},\\quad N = ${p.count}`,
+        'Distance from the centre grows with √n, so every element gets the same area. This is Vogel’s model of a sunflower head (1979).'],
+      ['\\alpha^{*} = 360^\\circ\\left(1 - \\tfrac{1}{\\varphi}\\right) = \\dfrac{360^\\circ}{\\varphi^{2}} \\approx 137.5078^\\circ,\\qquad \\varphi = \\tfrac{1 + \\sqrt5}{2}', `\\alpha - \\alpha^{*} = ${diff >= 0 ? '+' : ''}${fmt(diff, 4)}^\\circ`,
+        'The golden angle splits the full turn in the golden ratio. It is the “most irrational” angle, so no two elements ever line up exactly and the packing has no gaps.'],
+      ['\\dfrac{\\alpha}{360^\\circ} \\approx \\dfrac{p}{q} \\;\\Rightarrow\\; q \\text{ straight spokes}', `\\dfrac{${p.angle}}{360} \\approx \\dfrac{${fp}}{${fq}}`,
+        'An angle close to a simple fraction p/q puts every q-th element on the same ray, so the seeds form q spokes with gaps between them. The golden angle is as far from every simple fraction as possible.'],
+      ['\\text{spiral } j = \\{\\, n : n \\equiv j \\pmod{F_k} \\,\\},\\quad F = 1, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89, \\dots', k ? `F_k = ${k}:\\ ${k}\\ \\text{spirals highlighted}` : '\\text{highlight off}',
+        'Elements whose numbers differ by a Fibonacci number sit next to each other, so they form the visible spirals: 21 one way and 34 the other, or 34 and 55, and so on.'],
+    ];
+  },
+  footnote: 'Fibonacci numbers appear because their ratios Fₖ₊₁/Fₖ are the best simple fractions for φ.'
+};
+
+/* ---------- App shell ---------- */
+ellipses.blurb = 'Nested ellipses that twist until they touch';
+stripes.blurb = 'Reaction–diffusion: thin lines, maze, rings or spokes';
+const visuals = [ellipses, stripes, golden, mandelbrot, julia];
+let cur = null, state = {}, reveal = null, anim = 0, glide = 0;
+const $ = id => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d');
+let lastE = [];
+
+function renderGallery() {
+  $('menucur').textContent = cur.name;
+  $('menu').innerHTML = visuals.map(v => `<button role="menuitem" data-v="${v.id}" aria-current="${v === cur}">${v.name}<small>${v.blurb}</small></button>`).join('');
+}
+function openMenu(o) {
+  $('menu').hidden = !o; $('menubtn').setAttribute('aria-expanded', o);
+  if (o) $('menu').querySelector('[aria-current=true]')?.focus();
+}
+$('menubtn').onclick = () => openMenu($('menu').hidden);
+$('menu').addEventListener('click', e => {
+  const v = visuals.find(x => x.id === e.target.closest('[data-v]')?.dataset.v);
+  openMenu(false); $('menubtn').focus();
+  if (v && v !== cur) select(v);
+});
+$('menu').addEventListener('keydown', e => {
+  const items = [...$('menu').querySelectorAll('button')], i = items.indexOf(document.activeElement);
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus(); }
+});
+addEventListener('keydown', e => { if (e.key === 'Escape' && !$('menu').hidden) { openMenu(false); $('menubtn').focus(); } });
+addEventListener('pointerdown', e => { if (!e.target.closest('.menu')) openMenu(false); });
+function renderParams() {
+  $('vname').textContent = cur.name;
+  $('vdesc').textContent = cur.desc;
+  $('params').innerHTML = (cur.presets ? `<h3>Presets</h3><div class="chips">${cur.presets.map(([l], i) => `<button data-preset="${i}">${l}</button>`).join('')}</div>` : '')
+    + (cur.switches || []).map(sw => `<div class="ctl"><span style="font-size:14px;font-weight:500">${sw.label}</span><div class="seg" role="radiogroup" aria-label="${sw.label}">${sw.options.map(([v, l]) => `<label><input type="radio" name="p-${sw.id}" id="p-${sw.id}-${v}" value="${v}" ${v === sw.value ? 'checked' : ''}>${l}</label>`).join('')}</div></div>`).join('')
+    + cur.params.map(q => `
+    <div class="ctl">
+      <label for="p-${q.id}">${q.label}<output id="o-${q.id}"></output></label>
+      <input type="range" id="p-${q.id}" min="${q.min}" max="${q.max}" step="${q.step}" value="${q.value}">
+      ${q.hint ? `<small>${q.hint}</small>` : ''}
+    </div>`).join('')
+    + `<h3>Display</h3>`
+    + (cur.colors || []).map(c => `<label class="clr"><input type="color" id="p-${c.id}" value="${c.value}">${c.label}</label>`).join('')
+    + (cur.toggles || []).map(t => `<label class="chk"><input type="checkbox" id="p-${t.id}" ${t.value ? 'checked' : ''}>${t.label}</label>`).join('')
+    + `<div class="row">${(cur.actions || []).map(a => `<button id="act-${a.id}" class="${a.pri ? 'pri' : ''}">${a.label}</button>`).join('')}<button id="reset">Reset</button></div>`;
+  for (const a of cur.actions || []) $('act-' + a.id).onclick = e => a.run(e.currentTarget);
+  // Presets glide to their values over a few seconds so a running pattern can adapt instead of collapsing.
+  $('params').querySelectorAll('[data-preset]').forEach(b => b.onclick = () => {
+    cancelAnimationFrame(glide);
+    const to = Object.entries(cur.presets[b.dataset.preset][1]).map(([k, v]) => [$('p-' + k), +$('p-' + k).value, v]);
+    const t0 = performance.now(), dur = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 4000;
+    const tick = now => {
+      const f = dur ? Math.min(1, (now - t0)/dur) : 1, e = f*f*(3 - 2*f);
+      for (const [el, a, z] of to) el.value = a + (z - a)*e;
+      update();
+      if (f < 1) glide = requestAnimationFrame(tick);
+    };
+    glide = requestAnimationFrame(tick);
+  });
+  $('reset').onclick = () => { cur.paused = false; renderParams(); update(); };
+}
+function readState() {
+  state = {};
+  for (const q of cur.params) state[q.id] = +$('p-' + q.id).value;
+  for (const t of cur.toggles || []) state[t.id] = $('p-' + t.id).checked;
+  for (const sw of cur.switches || []) state[sw.id] = document.querySelector(`input[name="p-${sw.id}"]:checked`).value;
+  for (const c of cur.colors || []) state[c.id] = $('p-' + c.id).value;
+  cur.sync?.(state);
+  for (const q of cur.params) $('o-' + q.id).textContent = +(+$('p-' + q.id).value).toPrecision(7);
+}
+function size() {
+  const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1;
+  cv.width = Math.round(r.width*d); cv.height = Math.round(r.height*d);
+  ctx.setTransform(d, 0, 0, d, 0, 0);
+  return [r.width, r.height];
+}
+function draw() {
+  if (cur.kind === 'gl') return;
+  const [w, h] = size();
+  ctx.clearRect(0, 0, w, h);
+  const res = cur.draw(ctx, w, h, state, reveal);
+  lastE = res.E;
+  $('stats').textContent = res.stats;
+}
+function renderFormula() {
+  if ($('formula').hidden) return;
+  const rows = cur.formula(state, lastE);
+  const tex = (s, d) => window.katex ? katex.renderToString(s, { displayMode: d, throwOnError: false }) : `<code>${s}</code>`;
+  $('formula').innerHTML = rows.map(([gen, live, note]) =>
+    `<div class="eq">${tex(gen, true)}</div><div class="eq">${tex(live, false)}</div><p>${note}</p>`).join('<hr style="border:0;border-top:1px solid var(--line);margin:14px 0">')
+    + `<p class="note">${cur.footnote}</p>` + (cur.table ? cur.table(state, lastE) : '');
+}
+let ft = 0;
+const renderFormulaSoon = () => { if (!ft) ft = setTimeout(() => { ft = 0; renderFormula(); }, 150); };
+function update() { readState(); if (cur.kind === 'gl') cur.update(state); else draw(); renderFormulaSoon(); }
+function play() {
+  cancelAnimationFrame(anim);
+  const total = cur.total ? cur.total(state) : state.steps, start = performance.now(), dur = Math.min(6000, 60*total);
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { reveal = null; draw(); return; }
+  const tick = now => {
+    reveal = Math.ceil(total * Math.min(1, (now - start)/dur));
+    draw();
+    if (reveal < total) anim = requestAnimationFrame(tick); else reveal = null;
+  };
+  anim = requestAnimationFrame(tick);
+}
+function setTab(f) {
+  $('tab-p').setAttribute('aria-selected', !f); $('tab-f').setAttribute('aria-selected', f);
+  $('params').hidden = f; $('formula').hidden = !f;
+  renderFormula();
+}
+
+function select(v) {
+  cur?.stop?.(); cancelAnimationFrame(anim); cancelAnimationFrame(glide); reveal = null;
+  cur = v;
+  const gl = v.kind === 'gl';
+  // each GPU visual gets its own canvas (and so its own WebGL context)
+  if (gl && !v.cv) { v.cv = document.createElement('canvas'); v.cv.setAttribute('aria-label', v.name); $('stage').insertBefore(v.cv, $('stats')); }
+  for (const c of $('stage').querySelectorAll('canvas')) c.hidden = c !== (gl ? v.cv : cv);
+  renderGallery(); renderParams(); readState();
+  $('stats').textContent = '';
+  if (gl) v.start(v.cv, state, api);
+  update();
+  if (location.hash.slice(1) !== v.id) history.replaceState(null, '', '#' + v.id);
+}
+addEventListener('hashchange', () => { const v = visuals.find(x => x.id === location.hash.slice(1)); if (v && v !== cur) select(v); });
+$('params').addEventListener('input', () => { cancelAnimationFrame(anim); reveal = null; update(); });
+$('tab-p').onclick = () => setTab(false);
+$('tab-f').onclick = () => setTab(true);
+// What a visual may do to the page: report a status line, or move its own sliders (pan, zoom, orbit).
+const api = {
+  setStats: t => { $('stats').textContent = t; },
+  setParams: o => { for (const [k, x] of Object.entries(o)) { const el = $('p-' + k); if (el) el.value = x; } update(); },
+};
+let rt = 0;
+const ro = new ResizeObserver(() => { if (cur.kind === 'gl') { clearTimeout(rt); rt = setTimeout(() => cur.resize(), 200); } else draw(); });
+
+select(visuals.find(x => x.id === location.hash.slice(1)) || visuals[0]); ro.observe($('stage'));
+window.addEventListener('load', renderFormula);
+}
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
